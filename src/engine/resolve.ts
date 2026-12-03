@@ -13,6 +13,9 @@ import type {
   Result,
   Diagnostic,
   Source,
+  Resources,
+  TextQuoteSelector,
+  FragmentSelector,
 } from "../reports/types.js";
 import { RESOLVED_ANALYSIS_SCHEMA_VERSION } from "../reports/types.js";
 import {
@@ -86,6 +89,21 @@ const defined = <T extends object>(value: T): T =>
   Object.fromEntries(
     Object.entries(value).filter(([, v]) => v !== undefined),
   ) as T;
+// Authored objects are rebuilt in the data model's field order, which is the order the
+// reports' JSON gives, whatever order their author wrote the keys in.
+const resources = (r: Resources | undefined): Resources | undefined =>
+  r &&
+  defined({
+    cpus: r.cpus,
+    memory: r.memory,
+    time_limit: r.time_limit,
+    disk: r.disk,
+    gpus: r.gpus,
+  });
+const quote = (q: TextQuoteSelector | undefined) =>
+  q && defined({ exact: q.exact, prefix: q.prefix, suffix: q.suffix });
+const fragment = (f: FragmentSelector | undefined) =>
+  f && defined({ value: f.value, conforms_to: f.conforms_to });
 class Builder {
   readonly stack;
   constructor(
@@ -178,10 +196,7 @@ class Builder {
       label: o.label,
       description: o.description,
       tags: o.tags,
-      resources: o.recipe.resources,
-      inputs: (this.context.written.get(e) ?? [])
-        .filter((x) => x.field === "inputs")
-        .map((x) => this.reference(x)),
+      resources: resources(o.recipe.resources),
       decisions: [
         ...new Set(
           (this.context.written.get(e) ?? [])
@@ -189,6 +204,9 @@ class Builder {
             .map((x) => this.ref(x.element!)),
         ),
       ],
+      inputs: (this.context.written.get(e) ?? [])
+        .filter((x) => x.field === "inputs")
+        .map((x) => this.reference(x)),
     });
   }
   reference(entry: Resolution): AuthoredReference {
@@ -250,10 +268,6 @@ class Builder {
           return defined({
             doi: v.doi,
             version: v.version,
-            quote: v.quote,
-            location: v.location,
-            artifact: v.artifact,
-            bindings,
             cites: bindings && [
               ...new Set(
                 bindings.flatMap((b) =>
@@ -261,6 +275,10 @@ class Builder {
                 ),
               ),
             ],
+            quote: quote(v.quote),
+            location: fragment(v.location),
+            artifact: v.artifact,
+            bindings,
           });
         }),
         label: e.label,

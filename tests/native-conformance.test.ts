@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { validate, resolve as resolveAnalysis, status } from "../src/node.js";
 import { buildCase } from "./native-case.js";
+import { misordered } from "./report-order.js";
 
 const cases = resolve("upstream/astra-spec/conformance/analyses");
 const names = readdirSync(cases)
@@ -25,6 +26,7 @@ describe("ASTRA 0.1 analysis conformance", () => {
         expect(report.valid, JSON.stringify(report.diagnostics, null, 2)).toBe(
           expected.valid,
         );
+        expect(misordered(report)).toEqual([]);
         for (const required of expected.must_report ?? []) {
           expect(
             report.diagnostics.some(
@@ -77,6 +79,11 @@ describe("Python public-report golden parity", () => {
             readFileSync(join(path, `${operation}.json`), "utf8"),
           );
           expect(actual).toEqual(expected);
+          // toEqual ignores key order. The golden files keep the order astra-tools wrote
+          // them in, which is its data model's field order for each class.
+          expect(JSON.stringify(actual, null, 2)).toBe(
+            JSON.stringify(expected, null, 2),
+          );
         }
       } finally {
         await built.dispose();

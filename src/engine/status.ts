@@ -239,7 +239,6 @@ class Checker {
           address: raw.address,
           content_hash: raw.content_hash,
           size: raw.size,
-          spec_version: raw.spec_version,
           generated_by: {
             commit: run.commit,
             environment: { iri: run.environment.iri },
@@ -252,6 +251,7 @@ class Checker {
             ...(run.started === undefined ? {} : { started: run.started }),
             ...(run.finished === undefined ? {} : { finished: run.finished }),
           },
+          spec_version: raw.spec_version,
         };
         if (found.address !== place.address)
           why.push(

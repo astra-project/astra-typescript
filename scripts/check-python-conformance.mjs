@@ -49,6 +49,24 @@ const canonical = (value) =>
             .map((key) => [key, canonical(value[key])]),
         )
       : value;
+// deepStrictEqual ignores key order. astra-tools writes each object's keys in its data
+// model's field order, and each map in an order of its own: the first place they differ.
+const keyOrder = (actual, expected, at = "") => {
+  if (Array.isArray(expected))
+    return expected
+      .map((item, index) => keyOrder(actual[index], item, `${at}/${index}`))
+      .find(Boolean);
+  if (expected && typeof expected === "object") {
+    const keys = Object.keys(actual),
+      wanted = Object.keys(expected);
+    if (keys.join() !== wanted.join())
+      return `${at || "/"}: [${keys.join(", ")}], where Python has [${wanted.join(", ")}]`;
+    return wanted
+      .map((key) => keyOrder(actual[key], expected[key], `${at}/${key}`))
+      .find(Boolean);
+  }
+  return undefined;
+};
 const normalizedValidation = (report) => {
   const diagnostics = report.diagnostics.map((item) => ({
     code: item.code,
@@ -144,6 +162,9 @@ async function checkCase(
         normalize(oracle[operation]),
         `${name}: ${operation} differs`,
       );
+      const order = keyOrder(normalize(actual), normalize(oracle[operation]));
+      if (order)
+        throw new Error(`${name}: ${operation} key order differs at ${order}`);
     }
     compared++;
   } catch (error) {
