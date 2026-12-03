@@ -186,6 +186,30 @@ universes:
     });
     expect(text(contents[0]!.bytes)).toBe('{"value":7}');
   });
+  it("orders status inputs by analysis key in code-point order", async () => {
+    git("init", "--quiet");
+    const analysis = (analyses = "") =>
+      `spec_version: "0.1.0"\ninputs: {raw: {path: raw.txt}}\n${analyses}`;
+    const layout: Record<string, string> = {
+      "": analysis("analyses: {stage_two: {path: two}, stage: {path: stage}}"),
+      two: analysis(),
+      stage: analysis("analyses: {inner: {path: inner}}"),
+      "stage/inner": analysis(),
+    };
+    for (const [folder, document] of Object.entries(layout)) {
+      await mkdir(join(root, folder), { recursive: true });
+      await writeFile(join(root, folder, "astra.yaml"), document);
+      await writeFile(join(root, folder, "raw.txt"), INPUT);
+    }
+    git("add", "--all");
+    git("commit", "--quiet", "--message", "nested analyses");
+    expect(Object.keys((await status(root)).inputs)).toEqual([
+      "inputs.raw",
+      "stage.inputs.raw",
+      "stage.inner.inputs.raw",
+      "stage_two.inputs.raw",
+    ]);
+  });
   it("resolves SHA-256 repositories locally and imports their recorded results through a remote cache", async () => {
     const sourceCommit = await setup("sha256");
     expect(sourceCommit).toHaveLength(64);

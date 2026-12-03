@@ -130,8 +130,9 @@ export async function checkStatus(
     }
   }
   const inputs: Record<string, Bytes> = Object.create(null);
-  for (const [identity, key] of [...resolved.keys].sort((a, b) =>
-    a[1].localeCompare(b[1]),
+  // Code-point order, as the resolved report's analyses and Python's report have it.
+  for (const [identity, key] of [...resolved.keys].sort(([, a], [, b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
   )) {
     const analysis = resolved.context.stack.analysis(identity);
     for (const id of Object.keys(analysis.inputs)) {
