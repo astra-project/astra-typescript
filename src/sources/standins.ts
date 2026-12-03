@@ -14,16 +14,12 @@ async function pointer(
 }
 export interface StandIn {
   readonly name: string;
-  place(path: string): string;
   recognises(reader: Tree, path: string): Promise<boolean>;
   gives(reader: Tree, path: string): Promise<Digest | undefined>;
   content(reader: Tree, path: string): Promise<FollowedFile | undefined>;
 }
 export class GitLfs implements StandIn {
   readonly name = "Git LFS";
-  place(path: string): string {
-    return path;
-  }
   async recognises(reader: Tree, path: string): Promise<boolean> {
     return (await this.gives(reader, path)) !== undefined;
   }
@@ -61,9 +57,6 @@ export class GitLfs implements StandIn {
 }
 export class GitAnnex implements StandIn {
   readonly name = "git-annex";
-  place(path: string): string {
-    return path;
-  }
   private async key(reader: Tree, path: string): Promise<string | undefined> {
     const entry = await reader.stat(path);
     if (entry?.kind === "symlink" && entry.target !== undefined) {
@@ -105,26 +98,7 @@ export class GitAnnex implements StandIn {
       : undefined;
   }
 }
-export class Dvc implements StandIn {
-  readonly name = "DVC";
-  place(path: string): string {
-    return `${path}.dvc`;
-  }
-  async recognises(reader: Tree, path: string): Promise<boolean> {
-    return (await reader.stat(this.place(path)))?.kind === "file";
-  }
-  async gives(_reader: Tree, _path: string): Promise<undefined> {
-    return undefined;
-  }
-  async content(reader: Tree, path: string): Promise<FollowedFile | undefined> {
-    return reader.follow(path);
-  }
-}
-export const BUILT_IN: readonly StandIn[] = [
-  new GitLfs(),
-  new GitAnnex(),
-  new Dvc(),
-];
+export const BUILT_IN: readonly StandIn[] = [new GitLfs(), new GitAnnex()];
 export interface Found {
   readonly here: boolean;
   readonly standin?: StandIn;

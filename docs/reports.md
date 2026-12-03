@@ -213,7 +213,7 @@ missing property. Messages are descriptive; use the code and path in programs.
 ## Pinned upstream contract
 
 The SDK generates its report types and schema from `upstream/astra-tools` at
-`e5e746f`. Tests compare against the golden reports from that checkout and the
+`v0.3.0rc5`. Tests compare against the golden reports from that checkout and the
 analysis cases in `astra-spec v0.1.0rc3`.
 
 Clone with `git clone --recurse-submodules`, or initialize an existing checkout:

@@ -32,13 +32,10 @@ export async function checkInputs(context: Context): Promise<Diagnostic[]> {
         join(folder, input.path),
       ]),
     );
-    const possible = new Set<string>();
-    for (const path of paths.values())
-      if (path !== undefined) {
-        possible.add(path);
-        for (const standin of BUILT_IN) possible.add(standin.place(path));
-      }
-    const tracked = await reader.tracked(folder, possible);
+    const tracked = await reader.tracked(
+      folder,
+      [...paths.values()].filter((path) => path !== undefined),
+    );
     for (const [id, input] of Object.entries(analysis.inputs)) {
       const path = paths.get(id),
         at = context.at(member.identity, ["inputs", id, "path"]);
@@ -63,20 +60,11 @@ export async function checkInputs(context: Context): Promise<Diagnostic[]> {
           ? `is a symlink, which is never followed, and no stand-in of ${names}`
           : `names no file, and no stand-in of ${names}`;
       if (why) emit("MISSING_INPUT_FILE", `\`${input.path}\` ${why}`);
-      else {
-        let kept = tracked.has(path);
-        for (const standin of BUILT_IN)
-          if (
-            tracked.has(standin.place(path)) &&
-            (await standin.recognises(reader, path))
-          )
-            kept = true;
-        if (!kept)
-          emit(
-            "INPUT_NOT_TRACKED",
-            `\`${input.path}\` isn't tracked in the repository that holds this analysis: git add it`,
-          );
-      }
+      else if (!tracked.has(path))
+        emit(
+          "INPUT_NOT_TRACKED",
+          `\`${input.path}\` isn't tracked in the repository that holds this analysis: git add it`,
+        );
       if (!liesInside(path, folder))
         emit(
           "MISPLACED_INPUT",

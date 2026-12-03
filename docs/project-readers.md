@@ -41,8 +41,8 @@ const analysis = await resolve(source);
 The Node provider uses Git directly, reads commit objects without checking them
 out, and fetches declared remote roots into the cache. Local declarations stay
 inside one repository. A declaration with a commit must reach a repository root.
-The provider never invokes Python, recipes, LFS, git-annex, or DVC commands. Content hashing
-and pointer recognition are streamed/bounded where the Node backend supports it.
+The provider recognizes Git LFS and git-annex stand-ins at the declared file path.
+It reads bounded prefixes to identify pointers and streams file content for hashing.
 
 Source instances cache directory/object lookups for one operation. Open a fresh
 source to observe structural file changes; a provider is not an atomic filesystem

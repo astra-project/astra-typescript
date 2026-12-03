@@ -11,6 +11,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { validate } from "../src/node.js";
 import { GitRepository } from "../src/sources/git.js";
 import { NodeSourceProvider } from "../src/sources/node.js";
 import { content, digestBytes, look } from "../src/sources/standins.js";
@@ -258,23 +259,29 @@ describe("stand-ins and content identities", () => {
     });
   });
 
-  it("allows fetched DVC content through its cache link and supplies no hash until fetched", async () => {
+  it("treats a tracked DVC sidecar as an ordinary file and checks the declared input itself", async () => {
     const folder = await repository();
-    await writeFile(join(folder, "data.txt.dvc"), "outs: []\n");
-    const provider = new NodeSourceProvider();
-    let { reader } = await provider.worktree(folder);
-    const absent = await look(reader, "data.txt");
-    expect(absent).toMatchObject({ here: false, kept_by: "DVC" });
-    expect(await content(reader, "data.txt", absent)).toBeUndefined();
-    const cache = join(place, "external-content");
-    await writeFile(cache, "DVC\n");
-    await symlink(cache, join(folder, "data.txt"));
-    ({ reader } = await provider.worktree(folder));
-    const found = await look(reader, "data.txt");
-    expect(found.here).toBe(true);
-    expect(await content(reader, "data.txt", found)).toEqual(
-      await digestBytes(await readFile(cache)),
+    await writeFile(
+      join(folder, "astra.yaml"),
+      "spec_version: '0.1.0'\ninputs: {raw: {path: data.txt}}\n",
     );
+    await writeFile(join(folder, "data.txt.dvc"), "outs: []\n");
+    await commit(folder);
+    const { reader } = await new NodeSourceProvider().worktree(folder);
+    expect(await look(reader, "data.txt.dvc")).toEqual({ here: true });
+    expect(await look(reader, "data.txt")).toEqual({ here: false });
+    const inputCodes = async () => (await validate(folder)).diagnostics
+      .filter((d) => d.location.pointer === "/inputs/raw/path")
+      .map((d) => d.code);
+    expect(await inputCodes()).toEqual(["MISSING_INPUT_FILE"]);
+
+    await symlink("data.txt.dvc", join(folder, "data.txt"));
+    expect(await inputCodes()).toEqual(["MISSING_INPUT_FILE"]);
+    await rm(join(folder, "data.txt"));
+    await writeFile(join(folder, "data.txt"), "content\n");
+    expect(await inputCodes()).toEqual(["INPUT_NOT_TRACKED"]);
+    git(folder, "add", "data.txt");
+    expect((await validate(folder)).valid).toBe(true);
   });
 
   it("does not read ordinary long content in full to recognise pointers", async () => {
@@ -288,8 +295,7 @@ describe("stand-ins and content identities", () => {
       follow: async () => undefined,
     } as unknown as import("../src/sources/types.js").Tree;
     const found = await look(reader, "large.bin");
-    // DVC's existence is stubbed too, so only its sidecar is recognised.
-    expect(found.kept_by).toBe("DVC");
+    expect(found).toEqual({ here: true });
     expect(readLimit).toBe(1025);
   });
 

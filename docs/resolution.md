@@ -58,10 +58,11 @@ checks input content, and propagates stale upstream results. Cosmetic label and
 description changes do not stale a result. Records retain the recorded execution
 environment and runner; the checker never executes recipes.
 
-Missing or unfetched result bytes do not alone stale its record. Git LFS and
-SHA-256 git-annex pointers can identify input content without fetching it; DVC
-and non-SHA-256 annex content require actual bytes for content comparison.
-Fetching these large files is a host/runner operation.
+Missing or unfetched result bytes do not alone stale its record. Git LFS pointers
+and git-annex SHA256 or SHA256E keys identify input content without a fetch.
+For other git-annex keys, such as MD5E, the runner must fetch the input before
+its content can be compared. A DVC sidecar is an ordinary file. An analysis
+that declares the data file as an input needs that file at its tracked path.
 
 `resolve` and `status` currently open separate reads. Their `head` fields identify
 the Git commit, not uncommitted file contents; equal HEAD does not establish a
