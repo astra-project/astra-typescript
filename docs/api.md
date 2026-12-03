@@ -14,16 +14,20 @@ Import these functions from `@astra-spec/sdk/node`:
 | `readResults(path?, options?)` | `AsyncGenerator<ResultContent>` |
 | `resultResources(path?, options?)` | `AsyncGenerator<ResultResource>` |
 
-`path` is the analysis folder; the first three functions default to the current
-folder. `NodeSourceOptions` has `offline?: boolean` and `cacheDir?: string`.
-`readResult` also accepts `placeIndex?: number`, defaulting to zero. A missing
+`path` is any folder in the repository. Calls that omit the path use the current folder.
+`NodeSourceOptions` has `offline?: boolean` and `cacheDir?: string`.
+`resolve` also accepts `commits?: string`, the repository-relative staging folder
+for files from commits. Empty paths, absolute paths and paths that resolve to
+or above the repository root raise `RangeError`.
+
+`readResult` accepts `placeIndex?: number`, defaulting to zero. A missing
 resource, unknown ref/result, unfetched stand-in, or absent place returns
 `undefined`. Invalid negative/noninteger place indices throw `RangeError`.
 
 `readResults` validates and resolves once, then streams available content in
 resolved-result order. Each item is `{ result: Result, placeIndex: number,
-bytes: Uint8Array }`. It tries places in order and yields the first available
-one, omitting results with no content. This supports publication/resource builds
+bytes: Uint8Array }`. It yields available files from each result’s single
+place, with `placeIndex: 0`. This supports publication/resource builds
 without resolving the analysis again for every file or retaining all bytes in
 memory. Definitions come from one resolved plan; worktree bytes are read as the
 iterator advances, rather than captured as an atomic filesystem snapshot.
@@ -77,7 +81,7 @@ The root `@astra-spec/sdk` and `@astra-spec/sdk/resolver` expose:
 
 ```ts
 validate(source: AnalysisSource): Promise<ValidationReport>
-resolve(source: AnalysisSource): Promise<ResolvedAnalysis>
+resolve(source: AnalysisSource, options?: ResolveOptions): Promise<ResolvedAnalysis>
 status(source: AnalysisSource): Promise<StatusReport>
 readInput(source: AnalysisSource, inputRef: string): Promise<Uint8Array | undefined>
 readResult(source: AnalysisSource, resultId: string, placeIndex?: number): Promise<Uint8Array | undefined>
@@ -99,7 +103,7 @@ version, and all [report types, decoders and graph helpers](reports.md).
 | Error | Meaning |
 | --- | --- |
 | `InvalidAnalysisError` | `resolve`, `status`, or resource access found an invalid analysis; `report` contains validation diagnostics |
-| `NoAnalysisError` | The requested folder has no regular `astra.yaml` file |
+| `NoAnalysisError` | The path is not a folder, or the folder is outside Git and lacks a regular `astra.yaml` |
 | `GitError` | Git cannot be invoked or complete a required operation |
 | `CacheError` | Cache configuration/storage is unusable |
 | `ReportValidationError` | Transported report structure is invalid; `issues` contains JSON Pointer diagnostics |

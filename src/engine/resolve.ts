@@ -13,6 +13,9 @@ import type {
   Result,
   Diagnostic,
   Source,
+  Resources,
+  TextQuoteSelector,
+  FragmentSelector,
 } from "../reports/types.js";
 import { RESOLVED_ANALYSIS_SCHEMA_VERSION } from "../reports/types.js";
 import {
@@ -26,25 +29,27 @@ import {
 } from "./model.js";
 import {
   Context,
-  Planned,
+  type Identified,
+  identified,
   type Selection,
   type Through,
   ownUniverses,
-  places,
-  isSwitch,
+  place,
 } from "./universes.js";
 import { fill, TEMPLATE } from "./grammar.js";
 import type { AuthoredInsight } from "./documents.js";
-import { join } from "../sources/paths.js";
+import { subAnalyses } from "./rules/inputs.js";
+import { relativePath } from "../sources/helpers.js";
+import { join, liesInside } from "../sources/paths.js";
 export interface Resolved {
   readonly context: Context;
   readonly analysis: ResolvedAnalysis;
   readonly keys: Map<Identity, string>;
-  readonly planned: Map<string, Planned>;
+  readonly results: Map<string, Identified>;
 }
 export function reads(
   context: Context,
-  result: Planned,
+  result: Identified,
 ): readonly (readonly [Resolution, Through])[] {
   const found: [Resolution, Through][] = [];
   for (const entry of context.written.get(result.output) ?? [])
@@ -78,71 +83,34 @@ export function selected(
       ]),
   );
 }
-export function relativePath(from: string, to: string): string {
-  const a = from.split("/").filter((x) => x && x !== "."),
-    b = to.split("/").filter((x) => x && x !== ".");
-  let common = 0;
-  while (common < a.length && common < b.length && a[common] === b[common])
-    common++;
-  return (
-    [...a.slice(common).map(() => ".."), ...b.slice(common)].join("/") || "."
-  );
-}
-function keys(stack: Stack): Map<Identity, string> {
-  const chains = new Map<Identity, string[]>([[stack.root, []]]);
-  let reached = [stack.root];
-  while (reached.length) {
-    const found = new Map<Identity, string[]>();
-    for (const owner of reached)
-      for (const [id, d] of stack.analyses.get(owner)!.declarations) {
-        const target = d.reached;
-        if (!target) continue;
-        const chain = [...chains.get(owner)!, id];
-        const old = found.get(target);
-        if (!chains.has(target) && (!old || chain.join(".") < old.join(".")))
-          found.set(target, chain);
-      }
-    for (const [k, v] of found) chains.set(k, v);
-    reached = [...found.keys()];
-  }
-  return new Map([...chains].map(([id, c]) => [id, c.join(".")]));
-}
-function ordered(context: Context): Map<At, Planned> {
-  const all = context.building.planned,
-    found = new Map<At, Planned>(),
-    visiting = new Set<At>();
-  function visit(at: At) {
-    if (found.has(at)) return;
-    if (visiting.has(at)) throw new Error("Cyclic planned results");
-    const planned = all.get(at);
-    if (!planned) throw new Error("Missing planned dependency");
-    visiting.add(at);
-    for (const [, through] of reads(context, planned))
-      if (through.target.kind === "output")
-        visit(context.stack.at(through.target, through.universe));
-    found.set(at, planned);
-    visiting.delete(at);
-  }
-  for (const at of all.keys()) visit(at);
-  return found;
-}
 const ref = (key: string, collection: string, id: string) =>
   [key, collection, id].filter(Boolean).join(".");
-function fromRoot(stack: Stack, identity: Identity, path: string): string {
-  return identity.commit !== stack.root.commit
-    ? path || "."
-    : relativePath(stack.root.folder, path);
-}
 const defined = <T extends object>(value: T): T =>
   Object.fromEntries(
     Object.entries(value).filter(([, v]) => v !== undefined),
   ) as T;
+// Authored objects are rebuilt in the data model's field order, which is the order the
+// reports' JSON gives, whatever order their author wrote the keys in.
+const resources = (r: Resources | undefined): Resources | undefined =>
+  r &&
+  defined({
+    cpus: r.cpus,
+    memory: r.memory,
+    time_limit: r.time_limit,
+    disk: r.disk,
+    gpus: r.gpus,
+  });
+const quote = (q: TextQuoteSelector | undefined) =>
+  q && defined({ exact: q.exact, prefix: q.prefix, suffix: q.suffix });
+const fragment = (f: FragmentSelector | undefined) =>
+  f && defined({ value: f.value, conforms_to: f.conforms_to });
 class Builder {
   readonly stack;
   constructor(
     readonly context: Context,
     readonly keys: Map<Identity, string>,
     readonly ids: Map<At, string>,
+    readonly commits?: string,
   ) {
     this.stack = context.stack;
   }
@@ -167,7 +135,7 @@ class Builder {
       a = s.analysis(identity);
     return defined({
       key,
-      folder: fromRoot(s, identity, identity.folder),
+      folder: identity.folder || ".",
       commit: this.commit(identity),
       label: a.label,
       description: a.description,
@@ -180,11 +148,7 @@ class Builder {
       inputs: Object.entries(a.inputs).map(([id, e]) =>
         defined({
           ref: ref(key, "inputs", id),
-          path: fromRoot(
-            s,
-            identity,
-            inputPath(s, s.element(identity, "input", id)),
-          ),
+          path: inputPath(s, s.element(identity, "input", id)),
           label: e.label,
           description: e.description,
           tags: e.tags,
@@ -208,9 +172,9 @@ class Builder {
           tags: e.tags,
         }),
       ),
-      outputs: Object.entries(a.outputs)
-        .filter(([, o]) => !isSwitch(o))
-        .map(([id]) => this.output(s.element(identity, "output", id))),
+      outputs: Object.keys(a.outputs).map((id) =>
+        this.output(s.element(identity, "output", id)),
+      ),
       prior_insights: this.insights(
         identity,
         "prior_insights",
@@ -218,24 +182,21 @@ class Builder {
       ),
       findings: this.insights(identity, "findings", a.findings),
       universes: ownUniverses(s, identity).map((u) => this.universe(u)),
-      switches: Object.entries(a.outputs)
-        .filter(([, o]) => isSwitch(o))
-        .map(([id]) => this.switch(s.element(identity, "switch", id))),
+      switches: Object.keys(a.switches).map((id) =>
+        this.switch(s.element(identity, "switch", id)),
+      ),
     });
   }
   output(e: Element): Output {
     const o = this.stack.analysis(e.analysis).outputs[e.id]!;
     return defined({
       ref: this.ref(e),
-      type: o.type!,
-      format: o.format!,
+      type: o.type,
+      format: o.format,
       label: o.label,
       description: o.description,
       tags: o.tags,
-      resources: o.recipe?.resources,
-      inputs: (this.context.written.get(e) ?? [])
-        .filter((x) => x.field === "inputs")
-        .map((x) => this.reference(x)),
+      resources: resources(o.recipe.resources),
       decisions: [
         ...new Set(
           (this.context.written.get(e) ?? [])
@@ -243,6 +204,9 @@ class Builder {
             .map((x) => this.ref(x.element!)),
         ),
       ],
+      inputs: (this.context.written.get(e) ?? [])
+        .filter((x) => x.field === "inputs")
+        .map((x) => this.reference(x)),
     });
   }
   reference(entry: Resolution): AuthoredReference {
@@ -266,8 +230,8 @@ class Builder {
   universe(e: Element): Universe {
     const o = this.stack.analysis(e.analysis).universes[e.id]!,
       selection = this.context.selections.get(e)!;
-    const chosen = [...this.context.used(e)]
-      .map((d) => [this.ref(d), [...selection.options(d)].sort()[0]!] as const)
+    const chosen = selection.entries
+      .map((entry) => [this.ref(entry.element!), entry.option!] as const)
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     return defined({
       ref: this.ref(e),
@@ -304,10 +268,6 @@ class Builder {
           return defined({
             doi: v.doi,
             version: v.version,
-            quote: v.quote,
-            location: v.location,
-            artifact: v.artifact,
-            bindings,
             cites: bindings && [
               ...new Set(
                 bindings.flatMap((b) =>
@@ -315,6 +275,10 @@ class Builder {
                 ),
               ),
             ],
+            quote: quote(v.quote),
+            location: fragment(v.location),
+            artifact: v.artifact,
+            bindings,
           });
         }),
         label: e.label,
@@ -333,50 +297,52 @@ class Builder {
     )!;
     const e = entry.element!;
     const universes =
-      entry.pin === undefined &&
-      (e.kind === "switch" || this.context.perUniverse.has(e))
-        ? ownUniverses(this.stack, this.stack.root)
+      entry.pin === undefined && this.context.perUniverse.has(e)
+        ? ownUniverses(this.stack, this.stack.identity("", identity.commit))
         : [this.context.pins.get(entry)];
     return universes.map((u) => {
-      const through = this.context.meaning.through(entry, u);
+      // Artifact evidence always names a concrete output in a valid stack.
+      const target = this.context.perUniverse.has(e) ? u : undefined;
       return defined({
         universe: u && this.ref(u),
-        output: through && this.ref(through.target),
-        target_universe: through?.universe && this.ref(through.universe),
-        result:
-          through &&
-          this.ids.get(this.stack.at(through.target, through.universe)),
+        output: this.ref(e),
+        target_universe: target && this.ref(target),
+        result: this.ids.get(this.stack.at(e, target)),
       });
     });
   }
-  result(planned: Planned): Result {
+  result(planned: Identified): Result {
     const s = this.stack,
       output = planned.output,
       folder = output.analysis.folder,
-      own = places(s, planned),
-      here = new Set([planned.owner.commit, output.analysis.commit]),
+      own = place(s, planned),
+      here = new Set([output.analysis.commit]),
       sources: Source[] = [],
       given: Record<string, string> = Object.create(null);
     for (const [entry, through] of reads(this.context, planned)) {
       const target = through.target;
-      let path: string, at: string | undefined;
+      let path: string;
       if (target.kind === "input") {
         sources.push({ entry: entry.written, input: this.ref(target) });
         path = inputPath(s, target);
-        at = target.analysis.commit;
       } else {
-        const key = s.at(target, through.universe),
-          read = this.context.building.planned.get(key)!;
+        const key = s.at(target, through.universe);
         sources.push({ entry: entry.written, result: this.ids.get(key)! });
-        path = places(s, read)[0]!.bytes;
-        at = read.owner.commit;
+        path = place(s, { output: target, universe: through.universe }).bytes;
       }
-      here.add(at);
+      const at = target.analysis.commit;
+      if (
+        at !== undefined &&
+        at !== s.root.commit &&
+        this.commits !== undefined
+      )
+        path = join(this.commits, `${at}/${path}`)!;
+      else here.add(at);
       given[entry.written] = relativePath(folder, path);
     }
     let command: string | undefined;
     if (here.size === 1 && here.has(s.root.commit)) {
-      const recipe = s.analysis(output.analysis).outputs[output.id]!.recipe!;
+      const recipe = s.analysis(output.analysis).outputs[output.id]!.recipe;
       command = fill(recipe.command, {
         inputs: given,
         decisions: selected(
@@ -385,21 +351,19 @@ class Builder {
             ? this.context.selections.get(planned.universe)
             : undefined,
         ),
-        output: relativePath(folder, own[0]!.bytes),
+        output: relativePath(folder, own.bytes),
       });
     }
     return defined({
       id: this.ids.get(s.at(output, planned.universe))!,
       output: this.ref(output),
-      places: own.map((p) => ({
-        address: p.address,
-        record_path: fromRoot(s, planned.owner, p.record),
-        file_path: fromRoot(s, planned.owner, p.bytes),
-      })),
+      places: [
+        { address: own.address, record_path: own.record, file_path: own.bytes },
+      ],
       universe: planned.universe ? this.ref(planned.universe) : undefined,
       inputs: sources,
       command,
-      commit: this.commit(planned.owner),
+      commit: this.commit(output.analysis),
     });
   }
 }
@@ -430,107 +394,85 @@ function commandPaths(command: string): string[] {
       found.push(word);
   return found;
 }
-async function notes(context: Context): Promise<Diagnostic[]> {
+function notes(
+  context: Context,
+  identified: Map<At, Identified>,
+): Diagnostic[] {
   const s = context.stack,
     result: Diagnostic[] = [],
     editable = [...s.determined()].filter(
       ([m]) => m.identity.commit === s.root.commit,
-    ),
-    read = new Set(context.building.reads.map(([e]) => e));
-  for (const [e, u] of context.pins)
-    if (
-      u &&
-      e.file.commit === s.root.commit &&
-      read.has(e) &&
-      !Object.hasOwn(s.analysis(e.file).universes, e.pin!)
-    )
-      result.push(
-        note(
-          context,
-          "FALLBACK_PIN",
-          `\`${e.written}\` names \`${e.pin}\` of \`${identityName(u.analysis)}\` only because this file has no universe \`${e.pin}\`: adding one, or an import of that id, would change what it names`,
-          e.file,
-          e.pointer,
-        ),
-      );
-  const planned = new Set([...context.building.planned.keys()].map(([e]) => e)),
-    cased = new Map<Element, Element>();
-  for (const e of s.resolutions)
-    if (
-      e.field === "case" &&
-      e.file === s.root &&
-      e.element &&
-      !cased.has(e.element)
-    )
-      cased.set(e.element, e.owner!);
-  for (const [m, a] of editable)
-    for (const [id, o] of Object.entries(a.outputs)) {
-      const e = s.element(m.identity, "output", id);
-      if (isSwitch(o) || planned.has(e)) continue;
-      const sw = cased.get(e);
-      const why =
-        m.identity !== s.root
-          ? "no planned result reads it and the root's evidence doesn't cite it"
-          : sw
-            ? `only a case of \`${sw.id}\` names it, so it is planned only where something planned reads it, and nothing does`
-            : !ownUniverses(s, s.root).length
-              ? "it is built per universe and the root has no universes"
-              : "it is built in none of the root's universes";
-      result.push(
-        note(
-          context,
-          "UNPLANNED_OUTPUT",
-          `\`${id}\` has no planned result: ${why}, so a check of the root never covers it`,
-          m.identity,
-          ["outputs", id],
-        ),
-      );
-    }
-  const reached = context.building.run,
-    reads_ = new Set(
-      reached.reads
-        .filter(([e]) => e.field === "inputs" || e.field === "case")
-        .filter(([e]) => e.element)
-        .map(([e, u]) => s.at(e.element!, u)),
-    ),
-    causes = new Map<
-      string,
-      { output: Element; switch: Element; option: string; universes: Element[] }
-    >();
-  for (const [e, u] of reached.reached.keys()) {
-    if (!u || (e.kind === "switch" && reads_.has(s.at(e, u)))) continue;
-    const cause = context.meaning.cause(e, u);
-    if (cause) {
-      const key = JSON.stringify([e.key, cause.switch.key, cause.option]);
-      const found = causes.get(key) ?? {
-        output: e,
-        switch: cause.switch,
-        option: cause.option,
-        universes: [],
-      };
-      found.universes.push(u);
-      causes.set(key, found);
-    }
-  }
-  for (const { output, switch: sw, option, universes } of causes.values()) {
-    const whose =
-      sw.analysis === output.analysis
-        ? ""
-        : ` of \`${identityName(sw.analysis)}\``;
-    const which = sw === output ? "it" : `\`${sw.id}\`${whose}`;
-    result.push(
-      note(
-        context,
-        "NOT_BUILT",
-        `\`${output.id}\` isn't built in ${context.named(universes, output.analysis)}: ${which} has no case there for \`${option}\`, the option its decision selects`,
-        output.analysis,
-        ["outputs", output.id],
-      ),
     );
+  const outputs = new Set([...identified.values()].map((r) => r.output));
+  const universes = ownUniverses(s, s.root);
+  for (const [member, analysis] of editable) {
+    for (const id of Object.keys(analysis.outputs)) {
+      if (!outputs.has(s.element(member.identity, "output", id)))
+        result.push(
+          note(
+            context,
+            "UNPLANNED_OUTPUT",
+            universes.length
+              ? `\`${id}\` has no result in any universe`
+              : `\`${id}\` has no result: the top has no universes`,
+            member.identity,
+            ["outputs", id],
+          ),
+        );
+    }
   }
-  for (const [m, a] of editable)
+  const named = new Set(
+    s.resolutions
+      .filter((e) => e.field === "inputs" || e.field === "case")
+      .map((e) => e.element),
+  );
+  for (const [member, analysis] of editable) {
+    const elements = [
+      ...Object.keys(analysis.outputs).map((id) =>
+        s.element(member.identity, "output", id),
+      ),
+      ...Object.keys(analysis.switches)
+        .map((id) => s.element(member.identity, "switch", id))
+        .filter((e) => !named.has(e)),
+    ];
+    for (const element of elements) {
+      const causes = new Map<
+        string,
+        { sw: Element; option: string; universes: Element[] }
+      >();
+      for (const u of universes) {
+        const cause = context.meaning.cause(element, u);
+        if (!cause) continue;
+        const key = JSON.stringify([cause.switch.key, cause.option]);
+        const group = causes.get(key) ?? {
+          sw: cause.switch,
+          option: cause.option,
+          universes: [],
+        };
+        group.universes.push(u);
+        causes.set(key, group);
+      }
+      for (const { sw, option, universes } of causes.values()) {
+        const whose =
+          sw.analysis === element.analysis
+            ? ""
+            : ` of \`${identityName(sw.analysis)}\``;
+        const which = sw === element ? "it" : `\`${sw.id}\`${whose}`;
+        result.push(
+          note(
+            context,
+            "NOT_BUILT",
+            `\`${element.id}\` has no result in ${context.named(universes, s.root)}: ${which} has no case for \`${option}\` there`,
+            element.analysis,
+            [element.kind === "switch" ? "switches" : "outputs", element.id],
+          ),
+        );
+      }
+    }
+  }
+  for (const [m, a] of editable) {
+    const inner = subAnalyses(s, m.identity);
     for (const [id, o] of Object.entries(a.outputs)) {
-      if (!o.recipe) continue;
       const named: string[] = [];
       for (const path of commandPaths(o.recipe.command)) {
         const inside = join("", path);
@@ -538,41 +480,37 @@ async function notes(context: Context): Promise<Diagnostic[]> {
           named.push(`\`${path}\`, outside its analysis's folder`);
           continue;
         }
-        const parts = inside.split("/").slice(0, -1);
-        for (let count = 1; count <= parts.length; count++) {
-          const inner = [m.identity.folder, ...parts.slice(0, count)]
-            .filter(Boolean)
-            .join("/");
-          if ((await m.reader.stat(`${inner}/astra.yaml`))?.kind === "file") {
-            named.push(
-              `\`${path}\`, inside \`${inner}\`, which holds an analysis of its own`,
-            );
-            break;
-          }
-        }
+        const sub = inner.find((folder) =>
+          liesInside(join(m.identity.folder, inside)!, folder),
+        );
+        if (sub) named.push(`\`${path}\`, in the sub-analysis \`${sub}\``);
       }
       if (named.length)
         result.push(
           context.diagnostic(
             "CODE_OUTSIDE_ANALYSIS",
-            `the command names ${named.join("; ")}: a recipe should run only code tracked in its analysis's folder, outside every folder below it that holds an analysis of its own, or that its output's inputs give it`,
+            `the command names ${named.join("; ")}: a recipe should run only code from its own folder or its inputs`,
             context.at(m.identity, ["outputs", id, "recipe", "command"]),
           ),
         );
     }
+  }
   return result;
 }
-export async function resolve(context: Context): Promise<Resolved> {
+export async function resolve(
+  context: Context,
+  commits?: string,
+): Promise<Resolved> {
   const s = context.stack,
-    ks = keys(s),
-    all = ordered(context),
+    ks = s.keys(),
+    all = identified(context),
     ids = new Map<At, string>();
   for (const [at, p] of all) {
-    const address = places(s, p)[0]!.address,
-      key = ks.get(p.owner)!;
-    ids.set(at, key ? `${key}:${address}` : address);
+    const address = place(s, p).address,
+      key = ks.get(p.output.analysis)!;
+    ids.set(at, key ? `${key}.${address}` : address);
   }
-  const builder = new Builder(context, ks, ids),
+  const builder = new Builder(context, ks, ids, commits),
     head = await s.analyses.get(s.root)!.reader.repo!.head();
   const analysis: ResolvedAnalysis = defined({
     spec_version: s.analysis(s.root).spec_version,
@@ -583,13 +521,13 @@ export async function resolve(context: Context): Promise<Resolved> {
       )
       .map((i) => builder.analysis(i)),
     results: [...all.values()].map((p) => builder.result(p)),
-    notes: await notes(context),
+    notes: notes(context, all),
     schema_version: RESOLVED_ANALYSIS_SCHEMA_VERSION,
   });
   return {
     context,
     analysis,
     keys: ks,
-    planned: new Map([...all].map(([at, p]) => [ids.get(at)!, p])),
+    results: new Map([...all].map(([at, p]) => [ids.get(at)!, p])),
   };
 }

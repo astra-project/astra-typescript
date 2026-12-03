@@ -17,8 +17,8 @@ import type { Element, Identity, Member } from "./model.js";
 import { bind } from "./stack.js";
 import {
   Context,
-  places,
-  type Planned,
+  place,
+  type Identified,
   type Place,
   type Selection,
   type Through,
@@ -77,30 +77,14 @@ export async function checkStatus(
     ),
   );
   for (const result of resolved.analysis.results) {
-    const planned = resolved.planned.get(result.id)!;
-    const each: Status[] = [];
-    for (const place of places(resolved.context.stack, planned)) {
-      each.push(
-        await checker.place(
-          result,
-          planned,
-          place,
-          statuses,
-          planned.owner.commit === undefined || read.has(result.id),
-        ),
-      );
-    }
-    const held = each.flatMap((s) => (s.bytes === undefined ? [] : [s.bytes]));
-    const bytes = held.find((b) => b.state === "absent") ?? held[0];
-    statuses[result.id] = {
-      state: worst(each.map((s) => s.state)),
-      ...(bytes === undefined ? {} : { bytes }),
-      ...(each.length && each.every((s) => s.record !== undefined)
-        ? { record: each[0]!.record! }
-        : {}),
-      why: each.flatMap((s) => s.why),
-      stale_inputs: [...new Set(each.flatMap((s) => s.stale_inputs))],
-    };
+    const planned = resolved.results.get(result.id)!;
+    statuses[result.id] = await checker.place(
+      result,
+      planned,
+      place(resolved.context.stack, planned),
+      statuses,
+      planned.output.analysis.commit === undefined || read.has(result.id),
+    );
   }
   const evidence: EvidenceStatus[] = [];
   for (const analysis of resolved.analysis.analyses) {
@@ -111,7 +95,7 @@ export async function checkStatus(
       for (const [index, item] of insight.evidence.entries()) {
         if (
           item.cites === undefined ||
-          (analysis.key !== "" && item.cites.length === 0)
+          (analysis.commit !== undefined && item.cites.length === 0)
         )
           continue;
         const state = worst(item.cites.map((id) => statuses[id]!.state));
@@ -120,7 +104,7 @@ export async function checkStatus(
         const id = insight.ref.slice(insight.ref.lastIndexOf(".") + 1);
         const what = item.cites.length
           ? `cites ${item.cites.map((x) => `\`${x}\``).join(", ")}: ${item.cites.length === 1 ? "it is" : "one of them is"} ${state}`
-          : "cites no result: none is planned for it in a universe of the root";
+          : `cites no result: \`${item.artifact}\` has none`;
         evidence.push({
           insight: insight.ref,
           index,
@@ -146,8 +130,9 @@ export async function checkStatus(
     }
   }
   const inputs: Record<string, Bytes> = Object.create(null);
-  for (const [identity, key] of [...resolved.keys].sort((a, b) =>
-    a[1].localeCompare(b[1]),
+  // Code-point order, as the resolved report's analyses and Python's report have it.
+  for (const [identity, key] of [...resolved.keys].sort(([, a], [, b]) =>
+    a < b ? -1 : a > b ? 1 : 0,
   )) {
     const analysis = resolved.context.stack.analysis(identity);
     for (const id of Object.keys(analysis.inputs)) {
@@ -211,12 +196,12 @@ class Checker {
 
   async place(
     result: Result,
-    planned: Planned,
+    planned: Identified,
     place: Place,
     statuses: Readonly<Record<string, Status>>,
     hasBytes: boolean,
   ): Promise<Status> {
-    const member = this.context.stack.analyses.get(planned.owner)!;
+    const member = this.context.stack.analyses.get(planned.output.analysis)!;
     const at = location(member, place.record);
     const why: Diagnostic[] = [];
     let state: State = "missing",
@@ -227,7 +212,7 @@ class Checker {
       why.push(
         diagnostic(
           "MISSING_RECORD",
-          `no record is at ${place.record}: build \`${place.address}\`, and record it there`,
+          `no record is at ${place.record}: build \`${result.id}\`, and record it there`,
           at,
         ),
       );
@@ -254,7 +239,6 @@ class Checker {
           address: raw.address,
           content_hash: raw.content_hash,
           size: raw.size,
-          spec_version: raw.spec_version,
           generated_by: {
             commit: run.commit,
             environment: { iri: run.environment.iri },
@@ -267,6 +251,7 @@ class Checker {
             ...(run.started === undefined ? {} : { started: run.started }),
             ...(run.finished === undefined ? {} : { finished: run.finished }),
           },
+          spec_version: raw.spec_version,
         };
         if (found.address !== place.address)
           why.push(
@@ -333,16 +318,14 @@ class Checker {
   }
 
   private async then(
-    planned: Planned,
+    planned: Identified,
     place: Place,
     record: ProvenanceRecord,
   ): Promise<Then | string> {
-    const member = this.context.stack.analyses.get(planned.owner)!;
-    const { repository, folder } = await member.reader.holding(
-      member.identity.folder,
-    );
+    const member = this.context.stack.analyses.get(planned.output.analysis)!;
+    const repository = member.reader.repo!;
     const commit = record.generated_by.commit;
-    const key = JSON.stringify([repository.top, commit, folder]);
+    const key = JSON.stringify([repository.top, commit]);
     let bound = this.bound.get(key);
     if (!bound) {
       bound = (async () => {
@@ -359,9 +342,9 @@ class Checker {
           commit,
           member.url,
         );
-        const file = folder ? `${folder}/astra.yaml` : "astra.yaml";
+        const file = "astra.yaml";
         if ((await reader.stat(file))?.kind === "file") {
-          const { stack } = await bind(reader, folder, this.provider);
+          const { stack } = await bind(reader, this.provider);
           if (stack) return new Context(stack);
         }
         return `at ${commit.slice(0, 12)}, the commit the record names, ${file} isn't a valid astra.yaml, so what the result was made from can't be compared`;
@@ -370,8 +353,12 @@ class Checker {
     }
     const context = await bound;
     if (typeof context === "string") return context;
-    const output = context.stack.resolveElement(place.name, "output");
-    if (!output)
+    const owner = context.stack.identity(
+      planned.output.analysis.folder,
+      commit,
+    );
+    const output = context.stack.element(owner, "output", planned.output.id);
+    if (!context.written.has(output))
       return `at ${commit.slice(0, 12)}, the commit the record names, \`${place.name}\` names no output, so what the result was made from can't be compared`;
     const universe =
       planned.universe === undefined
@@ -423,7 +410,7 @@ class Checker {
 
   private async changes(
     result: Result,
-    planned: Planned,
+    planned: Identified,
     record: ProvenanceRecord,
     then: Then,
     statuses: Readonly<Record<string, Status>>,
@@ -437,7 +424,7 @@ class Checker {
     const commit = record.generated_by.commit.slice(0, 12);
     const changes: string[] = [],
       stale: string[] = [];
-    if (now.recipe?.command !== was.recipe?.command)
+    if (now.recipe.command !== was.recipe.command)
       changes.push(`its recipe's command isn't the one it had at ${commit}`);
     if (!same(now.inputs, was.inputs))
       changes.push(
@@ -536,11 +523,7 @@ function switched(
   const switches = (steps: readonly Step[]): string =>
     steps.map((step) => `\`${step.switch.id}\``).join(" then ") || "no switch";
   if (!then)
-    return now.steps.length
-      ? [
-          `\`${entry}\` reads through ${switches(now.steps)}, where what it read at ${commit} isn't determined there`,
-        ]
-      : [];
+    return [`what \`${entry}\` read at ${commit} isn't determined there`];
   const other = `\`${entry}\` reads through ${switches(now.steps)}, where it read through ${switches(then.steps)} at ${commit}`;
   const changes: string[] = [];
   for (

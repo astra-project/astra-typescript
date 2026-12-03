@@ -23,10 +23,11 @@ Python reference; diagnostic codes, levels, locations and related locations are
 the programmatic contract.
 
 Validation applies YAML 1.2 core parsing, JSON-compatible values, authored schemas,
-and semantic rules across the complete declared analysis graph. It checks all
-universes, including inheritance, imports, driving, pins, switches, decision
-usage, planned results, paths, tracking, and declared commits. It implements the
-current pinned validator catalogue (`unchecked` is empty).
+and semantic rules across the complete declared analysis graph. A repository root owns its universes. Each universe sets every decision in the
+root and its declared sub-analyses, directly or through `derived_from`.
+Switches have their own `switches` map and select a case using `decision`.
+A pin names a universe of the target's repository at the revision being read.
+Validation covers the full pinned validator catalogue (`unchecked` is empty).
 
 Locations use repository-relative files and JSON Pointers, with source line and
 column where available. A diagnostic from a commit tree includes its commit and
@@ -34,7 +35,9 @@ remote repository where applicable. Provenance JSON schema diagnostics have no
 YAML source positions.
 
 Analyses must be in a Git working tree; an otherwise readable analysis outside
-one returns `NOT_IN_REPOSITORY`. A missing `astra.yaml` is `NoAnalysisError`.
+one returns `NOT_IN_REPOSITORY`. A missing root file inside a repository produces
+`MISSING_TOP_ANALYSIS`. Outside a repository, a folder without an
+`astra.yaml` raises `NoAnalysisError`.
 Analyses outside the 0.1 minor version are rejected with
 `UNSUPPORTED_SPEC_VERSION`. Null authored fields are checked as written.
 

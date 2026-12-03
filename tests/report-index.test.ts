@@ -36,7 +36,7 @@ function report(analyses: readonly Analysis[], results: readonly Result[] = []):
 }
 
 describe("resolved report indexes", () => {
-  it.each(["driven", "switch-status"])("indexes the %s golden without changing it", (name) => {
+  it.each(["sub-analysis", "switch-status"])("indexes the %s golden without changing it", (name) => {
     const candidate = fixture(name);
     const before = JSON.stringify(candidate);
     const index = indexResolvedAnalysis(candidate);
@@ -50,19 +50,19 @@ describe("resolved report indexes", () => {
     expect(JSON.stringify(candidate)).toBe(before);
   });
 
-  it("groups an output's root-driven and independently pinned results in report order", () => {
-    const candidate = fixture("driven");
+  it("groups an output's results across root universes in report order", () => {
+    const candidate = fixture("sub-analysis");
     const index = indexResolvedAnalysis(candidate);
     const results = index.resultsByOutput.get("stage.outputs.fit")!;
     expect(results.map((result) => result.id)).toEqual([
-      "stage.fit#baseline", "stage:fit#local", "stage.fit#alternate",
+      "stage.fit#baseline", "stage.fit#alternate",
     ]);
     expect(results[0]).toBe(candidate.results[1]);
     expect(index.resultsByOutput.get("unknown")).toBeUndefined();
     const output = index.elementByRef.get("stage.outputs.fit")!;
     expect(output.collection).toBe("outputs");
     expect(output.analysis).toBe(candidate.analyses[1]);
-    expect(output.element).toBe(candidate.analyses[1]!.outputs[0]);
+    expect(output.element).toBe(candidate.analyses[1]!.outputs[1]);
     const universe = index.elementByRef.get(results[0]!.universe!)!;
     expect(universe.collection).toBe("universes");
     expect(universe.analysis).toBe(candidate.analyses[0]);
@@ -107,7 +107,7 @@ describe("resolved report indexes", () => {
   });
 
   it("retains a result with several places as one result", () => {
-    const first = fixture("driven").results[0]!;
+    const first = fixture("sub-analysis").results[0]!;
     const result = {
       ...first,
       places: [...first.places, { address: "alias", record_path: "alias.json", file_path: "alias.txt" }],

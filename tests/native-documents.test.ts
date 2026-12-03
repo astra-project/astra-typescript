@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import {
   loadAnalysisDocument,
   loadJson,
+  loadYaml,
   checkRecordDocument,
+  ParseError,
 } from "../src/engine/documents.js";
 import { fill } from "../src/engine/grammar.js";
 const bytes = (s: string) => new TextEncoder().encode(s);
@@ -62,6 +64,72 @@ describe("native ASTRA document contract", () => {
         loadAnalysisDocument(bytes(text), "astra.yaml").diagnostics[0]?.code,
       ).toBe("INVALID_SYNTAX");
     }
+  });
+  it("reports a non-map document against the schema and locates a second YAML document", () => {
+    for (const value of ["", "# empty\n", "42", "[1, 2]", "---\n"]) {
+      expect(
+        loadAnalysisDocument(bytes(value), "astra.yaml").diagnostics,
+      ).toMatchObject([{ code: "WRONG_TYPE", location: { pointer: "" } }]);
+    }
+    expect(
+      loadAnalysisDocument(
+        bytes('spec_version: "0.1.0"\n---\na: b\n'),
+        "astra.yaml",
+      ).diagnostics,
+    ).toMatchObject([
+      { code: "INVALID_SYNTAX", location: { line: 3, column: 1 } },
+    ]);
+  });
+  // Each location is the one astra-tools reports: ruamel.yaml composes every document in
+  // stream order, then counts them, then constructs the first.
+  it.each([
+    // A later document's syntax error.
+    ['spec_version: "0.1.0"\n---\na: [b\n', 4, 1],
+    ["a: 1\n---\na: 1\n---\na: [b\n", 6, 1],
+    // An undefined alias.
+    ["a: *x\n", 1, 4],
+    ["a: *x\n---\nb: 1\n", 1, 4],
+    ["a: 1\n---\nb: *x\n", 3, 4],
+    // A second document, before a duplicate key or an unknown tag.
+    ["a: 1\na: 2\n---\nb: 1\n", 4, 1],
+    ["a: !foo 1\n---\nb: 1\n", 3, 1],
+    // At the second root's anchor, else its tag.
+    ['spec_version: "0.1.0"\n--- &anchor\n', 2, 5],
+    ['spec_version: "0.1.0"\n--- !!str\n', 2, 5],
+    ["a: 1\n--- !!map &a\nb: 1\n", 2, 11],
+    // Directives.
+    ["%YAML 1.2\n%YAML 1.2\n---\na: 1\n", 2, 1],
+    ["%YAML 2.0\n---\na: 1\n", 1, 1],
+    ["%YAML 1.3\n---\na: 1\n", undefined, undefined],
+    ["%YAML 1.2 extra\n---\na: 1\n", 1, 11],
+    ["%YAML\n---\na: 1\n", 1, 6],
+    ["%TAG !e!\n---\na: 1\n", 1, 9],
+    ["%TAG !e! tag:e:\n%TAG !e! tag:f:\n---\na: 1\n", 2, 1],
+    ["a: 1\n...\n%YAML 2.0\n---\nb: 1\n", 3, 1],
+    ["a: 1\n...\n%YAML 1.2\n", 4, 1],
+  ])("reports YAML errors in Python's order and place: %j", (text, ...at) => {
+    let error: unknown;
+    try {
+      loadYaml(bytes(text));
+    } catch (thrown) {
+      error = thrown;
+    }
+    expect(error).toBeInstanceOf(ParseError);
+    expect(error).toMatchObject({ line: at[0], column: at[1] });
+  });
+  it.each([
+    ["--- &a\n", "", 1, 5],
+    ["!!null\n", "", 1, 1],
+    ["--- !!map &a\nfoo: 1\n", "", 1, 11],
+    ["&a foo: 1\n", "", 1, 1],
+    ["k:\n  &x a: 1\n", "k", 2, 3],
+    ["k: !!map &a\n  x: 1\n", "k", 1, 10],
+    ["- &c k: v\n", "0", 1, 3],
+    ["%FOO bar\n---\na: 1\n", "a", 3, 4],
+  ])("places nodes as Python does: %j at /%s", (text, path, line, column) => {
+    expect(
+      loadYaml(bytes(text)).position(path ? [path] : []),
+    ).toEqual({ line, column });
   });
   it("records source positions and unsupported minor versions", () => {
     const result = loadAnalysisDocument(

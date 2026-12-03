@@ -1,10 +1,6 @@
 /** Bind repository documents and all authored addresses, retaining declaration chains. */
 import { loadAnalysisDocument } from "./documents.js";
-import {
-  parseAddress,
-  parseReference,
-  parseOptionReference,
-} from "./grammar.js";
+import { parseAddress, parseReference } from "./grammar.js";
 import type { AuthoredAnalysis } from "./documents.js";
 import type { SourceProvider, Tree } from "../sources/types.js";
 import type { Diagnostic } from "../reports/types.js";
@@ -28,17 +24,8 @@ export function elements(
 ): Record<string, unknown> {
   if (kind === "input") return analysis.inputs;
   if (kind === "decision") return analysis.decisions;
-  if (kind === "universe")
-    return Object.fromEntries(
-      Object.entries(analysis.universes).filter(
-        ([, u]) => u.analysis === undefined,
-      ),
-    );
-  return Object.fromEntries(
-    Object.entries(analysis.outputs).filter(
-      ([, o]) => (o.switch !== undefined) === (kind === "switch"),
-    ),
-  );
+  if (kind === "universe") return analysis.universes;
+  return kind === "switch" ? analysis.switches : analysis.outputs;
 }
 export function resolveAddress(
   stack: Stack,
@@ -56,6 +43,11 @@ export function resolveAddress(
       return { chain, undetermined: true };
     current = declaration.reached;
   }
+  if (
+    kinds.includes("decision") &&
+    chain.some((d) => d.declared.commit !== undefined)
+  )
+    return { chain, undetermined: false };
   const found = kinds.filter((kind) =>
     Object.hasOwn(elements(stack.analysis(current), kind), address.id),
   );
@@ -81,8 +73,6 @@ export function* resolutions(
     extra: { key?: string; pin?: string; option?: string } = {},
   ): Resolution {
     const resolved = resolveAddress(stack, file, address, TAKES[field]);
-    if (field === "import" && resolved.element?.analysis === file)
-      delete resolved.element;
     return {
       file,
       ...(owner ? { owner } : {}),
@@ -96,24 +86,6 @@ export function* resolutions(
   }
   for (const [id, output] of Object.entries(analysis.outputs)) {
     const at = ["outputs", id];
-    if (output.switch !== undefined) {
-      const owner = stack.element(file, "switch", id);
-      yield make(
-        owner,
-        "switch",
-        [...at, "switch"],
-        output.switch,
-        parseAddress(output.switch),
-      );
-      for (const [option, text] of Object.entries(output.cases)) {
-        const ref = parseReference(text);
-        yield make(owner, "case", [...at, "cases", option], text, ref.address, {
-          ...("pin" in ref ? { pin: ref.pin } : {}),
-          option,
-        });
-      }
-      continue;
-    }
     const owner = stack.element(file, "output", id);
     for (const [i, text] of output.inputs.entries()) {
       const ref = parseReference(text);
@@ -135,26 +107,26 @@ export function* resolutions(
         parseAddress(text),
       );
   }
-  for (const [id, decision] of Object.entries(analysis.decisions))
-    for (const [option, opt] of Object.entries(decision.options))
-      for (const field of ["requires", "incompatible_with"] as const)
-        for (const [i, text] of opt[field].entries()) {
-          const ref = parseOptionReference(text);
-          yield make(
-            stack.element(file, "decision", id),
-            field,
-            ["decisions", id, "options", option, field, i],
-            text,
-            ref.decision,
-            { option: ref.option },
-          );
-        }
+  for (const [id, sw] of Object.entries(analysis.switches)) {
+    const owner = stack.element(file, "switch", id);
+    const at = ["switches", id];
+    yield make(
+      owner,
+      "decision",
+      [...at, "decision"],
+      sw.decision,
+      parseAddress(sw.decision),
+    );
+    for (const [option, text] of Object.entries(sw.cases)) {
+      const ref = parseReference(text);
+      yield make(owner, "case", [...at, "cases", option], text, ref.address, {
+        pin: ref.pin,
+        option,
+      });
+    }
+  }
   for (const [id, universe] of Object.entries(analysis.universes)) {
     const owner = stack.element(file, "universe", id);
-    if (universe.analysis !== undefined && universe.universe !== undefined) {
-      const text = `${universe.analysis}.${universe.universe}`;
-      yield make(owner, "import", ["universes", id], text, parseAddress(text));
-    }
     for (const [text, option] of Object.entries(universe.decisions))
       yield make(
         owner,
@@ -182,10 +154,9 @@ export function* resolutions(
 }
 export async function bind(
   reader: Tree,
-  root: string,
   provider: SourceProvider,
 ): Promise<{ stack?: Stack; diagnostics: Diagnostic[] }> {
-  const stack = new Stack(root, reader.commit?.id);
+  const stack = new Stack("", reader.commit?.id);
   const diagnostics: Diagnostic[] = [];
   async function read(
     tree: Tree,
@@ -213,7 +184,7 @@ export async function bind(
     stack.analyses.set(identity, member);
     return member;
   }
-  const top = await read(reader, root, reader.commit?.repository);
+  const top = await read(reader, "", reader.commit?.repository);
   if (!top.analysis || !reader.repo) return { diagnostics };
   const todo = [top];
   while (todo.length) {
@@ -263,7 +234,7 @@ export async function bind(
   for (const [member, analysis] of stack.determined())
     stack.resolutions.push(...resolutions(stack, member.identity, analysis));
   for (const entry of stack.resolutions) {
-    if (entry.field === "switch")
+    if (entry.field === "decision")
       stack.switches.set(entry.owner!, { decision: entry, cases: new Map() });
     else if (entry.field === "case")
       stack.switches.get(entry.owner!)!.cases.set(entry.option!, entry);

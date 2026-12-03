@@ -117,7 +117,7 @@ try {
     await readFile(
       join(
         root,
-        "upstream/astra-tools/tests/report-fixtures/driven/resolve.json",
+        "upstream/astra-tools/tests/report-fixtures/sub-analysis/resolve.json",
       ),
     ),
   );
@@ -132,10 +132,9 @@ const report = JSON.parse(readFileSync(process.argv[2], "utf8"));
 assert.equal(parseResolvedAnalysis(report), report);
 const index = indexResolvedAnalysis(report);
 assert.equal(getResultOwner(index, "stage.fit#baseline").key, "");
-assert.equal(getResultOwner(index, "stage:fit#local").key, "stage");
-assert.equal(selectResult(index, "outputs.shared", "universes.alternate").id, "shared");
+assert.equal(selectResult(index, "stage.outputs.shared", "universes.alternate").id, "stage.shared");
 assert.deepEqual([...walkResultDependencies(index, "comparison#alternate")].map(value => value.id),
-  ["shared", "stage.fit#alternate", "stage:fit#local"]);
+  ["stage.shared", "stage.fit#alternate"]);
 `,
   );
   execFileSync(process.execPath, [reportsRuntime, fixture], {
@@ -226,7 +225,7 @@ assert.equal((await native.status(project, options)).statuses.result.state, "mis
 await mkdir(join(project, "results")); await mkdir(join(project, ".astra/records"), { recursive: true });
 const bytes = "result\\n";
 await writeFile(join(project, "results/result.txt"), bytes);
-await writeFile(join(project, ".astra/records/result.json"), JSON.stringify({
+await writeFile(join(project, ".astra/records/result.txt.json"), JSON.stringify({
   address: "result", content_hash: "sha256:" + createHash("sha256").update(bytes).digest("hex"), size: Buffer.byteLength(bytes), spec_version: "0.1.0",
   generated_by: { commit: report.head, environment: { iri: "urn:example:package" }, runner: { id: "package-test", version: "1" } },
 }));

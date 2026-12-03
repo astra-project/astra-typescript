@@ -32,20 +32,14 @@ export interface Tree {
     folder: string,
     paths: Iterable<string>,
   ): Promise<ReadonlySet<string>>;
-  holding(
-    folder: string,
-  ): Promise<{ readonly repository: Repository; readonly folder: string }>;
   /** Following is reserved for recognised large-file stand-ins. */
   follow(path: string): Promise<FollowedFile | undefined>;
-  /** Locate a file across gitlinks, preserving its actual repository and commit. */
-  locate?(
-    path: string,
-  ): Promise<{ readonly reader: Tree; readonly path: string } | undefined>;
   digest?(path: string): Promise<Digest | undefined>;
   chunks?(path: string): AsyncIterable<Uint8Array>;
 }
 export interface AnalysisSource {
   readonly reader: Tree;
+  /** Requested folder in the tree. Workflows evaluate the analysis at its root. */
   readonly folder: string;
   readonly provider: SourceProvider;
 }
@@ -55,11 +49,7 @@ export interface Declaration {
   readonly commit?: string;
 }
 export type DeclarationOutcome =
-  | "reached"
-  | "outside"
-  | "missing"
-  | "absent"
-  | "unreachable";
+  "reached" | "outside" | "missing" | "absent" | "unreachable";
 export interface DeclarationSource {
   readonly outcome: DeclarationOutcome;
   readonly reader?: Tree;

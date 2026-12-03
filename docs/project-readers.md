@@ -10,10 +10,11 @@ interface AnalysisSource {
 }
 ```
 
-`folder` is the analysis's repository-relative directory, with `""` for the tree
-root. Paths use POSIX separators. A `Tree` represents a working tree or commit
-snapshot and supplies binary reads, exact entry kinds, tracking information,
-repository ownership, and explicit stand-in content access. It distinguishes
+`folder` is the requested directory relative to the tree root. Workflows read
+`astra.yaml` at that root, including when invoked from a sub-analysis. Paths use POSIX separators.
+A `Tree` represents a working tree or commit
+snapshot and supplies binary reads, exact entry kinds, tracked paths, the
+repository and commit it reads, and stand-in content through `follow`. It distinguishes
 files, folders, symlinks and Git links. Regular source reads never follow symlinks.
 
 `SourceProvider` supplies declaration resolution, historical trees, remote commits
@@ -38,9 +39,10 @@ const analysis = await resolve(source);
 ```
 
 The Node provider uses Git directly, reads commit objects without checking them
-out, and uses checked-out submodules before cached remotes where possible. It
-never invokes Python, recipes, LFS, git-annex, or DVC commands. Content hashing
-and pointer recognition are streamed/bounded where the Node backend supports it.
+out, and fetches declared remote roots into the cache. Local declarations stay
+inside one repository. A declaration with a commit must reach a repository root.
+The provider recognizes Git LFS and git-annex stand-ins at the declared file path.
+It reads bounded prefixes to identify pointers and streams file content for hashing.
 
 Source instances cache directory/object lookups for one operation. Open a fresh
 source to observe structural file changes; a provider is not an atomic filesystem

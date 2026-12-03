@@ -3,12 +3,16 @@ import Ajv2019 from "ajv/dist/2019.js";
 import type { ErrorObject, ValidateFunction } from "ajv";
 import {
   parseDocument,
+  parseAllDocuments,
   LineCounter,
+  Parser,
+  visit,
   isMap,
   isSeq,
   isScalar,
   isAlias,
 } from "yaml";
+import type { Alias, CST, Document, YAMLError } from "yaml";
 import type {
   Diagnostic,
   Location,
@@ -35,8 +39,6 @@ export interface AuthoredOption {
   description?: string;
   tags: readonly string[];
   excluded?: string;
-  requires: readonly string[];
-  incompatible_with: readonly string[];
   insights: readonly string[];
 }
 export interface AuthoredDecision {
@@ -50,15 +52,17 @@ export interface AuthoredRecipe {
   resources?: Resources;
 }
 export interface AuthoredOutput {
-  type?: string;
-  format?: string;
-  recipe?: AuthoredRecipe;
+  type: string;
+  format: string;
+  recipe: AuthoredRecipe;
   label?: string;
   description?: string;
   tags: readonly string[];
   inputs: readonly string[];
   decisions: readonly string[];
-  switch?: string;
+}
+export interface AuthoredSwitch {
+  decision: string;
   cases: Record<string, string>;
 }
 export interface AuthoredUniverse {
@@ -67,8 +71,6 @@ export interface AuthoredUniverse {
   tags: readonly string[];
   decisions: Record<string, string>;
   derived_from?: string;
-  analysis?: string;
-  universe?: string;
 }
 export interface AuthoredEvidence {
   doi?: string;
@@ -97,16 +99,13 @@ export interface AuthoredAnalysis {
   tags: readonly string[];
   inputs: Record<string, AuthoredInput>;
   outputs: Record<string, AuthoredOutput>;
+  switches: Record<string, AuthoredSwitch>;
   decisions: Record<string, AuthoredDecision>;
   universes: Record<string, AuthoredUniverse>;
   analyses: Record<string, AuthoredDeclaration>;
   prior_insights: Record<string, AuthoredInsight>;
   findings: Record<string, AuthoredInsight>;
 }
-export const isSwitch = (output: AuthoredOutput): boolean =>
-  output.switch !== undefined;
-export const isImport = (universe: AuthoredUniverse): boolean =>
-  universe.analysis !== undefined;
 export const jsonPointer = (path: Pointer): string =>
   path
     .map((x) => "/" + String(x).replace(/~/g, "~0").replace(/\//g, "~1"))
@@ -261,6 +260,69 @@ function jsonSyntaxError(text: string, error: Error): ParseError {
     Array.from(before.slice(before.lastIndexOf("\n") + 1)).length + 1;
   return new ParseError(`this is not JSON: ${error.message}`, line, column);
 }
+type Props = readonly CST.SourceToken[];
+const LINE_END = "\0\r\n\x85\u2028\u2029";
+/**
+ * The directive at `offset`, scanned as ruamel.yaml's scanner does, so that a malformed one
+ * fails where Python's does: `fail` gets the problem and the offset it is at.
+ */
+function scanDirective(
+  text: string,
+  offset: number,
+  fail: (problem: string, at: number) => never,
+): { version?: readonly [number, number]; handle?: string } {
+  let i = offset + 1;
+  const peek = (): string => text[i] ?? "\0";
+  const expected = (what: string): never =>
+    fail(`expected ${what}, but found ${JSON.stringify(peek())}`, i);
+  const skip = (pattern: RegExp): string => {
+    const from = i;
+    while (pattern.test(peek())) i++;
+    return text.slice(from, i);
+  };
+  const separated = (): boolean => (" " + LINE_END).includes(peek());
+  const name = skip(/[0-9A-Za-z_:.-]/);
+  if (!name || !separated()) expected("an alphanumeric directive name");
+  let found: { version?: readonly [number, number]; handle?: string } = {};
+  if (name === "YAML") {
+    skip(/ /);
+    const number = (): number => Number(skip(/[0-9]/) || expected("a digit"));
+    const major = number();
+    if (peek() !== ".") expected("a digit or '.'");
+    i++;
+    const minor = number();
+    if (!separated()) expected("a digit or '.'");
+    found = { version: [major, minor] };
+  } else if (name === "TAG") {
+    skip(/ /);
+    const handle = i;
+    if (peek() !== "!") expected("'!'");
+    i++;
+    if (peek() !== " ") {
+      skip(/[0-9A-Za-z_-]/);
+      if (peek() !== "!") expected("'!'");
+      i++;
+    }
+    found = { handle: text.slice(handle, i) };
+    if (peek() !== " ") expected("' '");
+    skip(/ /);
+    const prefix = i;
+    while (/[0-9A-Za-z\-;/?:@&=+$,_.!~*'()[\]#%]/.test(peek()))
+      if (peek() !== "%") i++;
+      else {
+        i++;
+        if (!/^[0-9A-Fa-f]{2}$/.test(text.slice(i, i + 2)))
+          fail("expected a URI escape of two hexadecimal digits", i);
+        i += 2;
+      }
+    if (i === prefix) expected("a URI");
+    if (!separated()) expected("' '");
+  } else skip(/[^\0\r\n\x85\u2028\u2029]/);
+  skip(/ /);
+  if (peek() === "#") skip(/[^\0\r\n\x85\u2028\u2029]/);
+  if (!LINE_END.includes(peek())) expected("a comment or a line break");
+  return found;
+}
 function parse(bytes: Uint8Array, json = false): ParsedDocument {
   const text = decode(bytes),
     lines = new LineCounter();
@@ -271,7 +333,7 @@ function parse(bytes: Uint8Array, json = false): ParsedDocument {
       throw jsonSyntaxError(text, error as Error);
     }
   }
-  const document = parseDocument(text, {
+  const documents = parseAllDocuments(text, {
     version: "1.2",
     schema: "core",
     lineCounter: lines,
@@ -284,40 +346,159 @@ function parse(bytes: Uint8Array, json = false): ParsedDocument {
     const start = lines.lineStarts[line - 1] ?? 0;
     return { line, column: Array.from(text.slice(start, offset)).length + 1 };
   };
-  const problem = document.errors[0] ?? document.warnings[0];
-  if (problem) {
-    const pos = problem.pos?.[0];
-    const at = pos === undefined ? undefined : point(pos);
-    throw new ParseError(
-      problem.message,
-      json ? undefined : at?.line,
-      json ? undefined : at?.column,
-    );
+  const located = (message: string, offset?: number): ParseError => {
+    const at = json || offset === undefined ? undefined : point(offset);
+    return new ParseError(message, at?.line, at?.column);
+  };
+  function rootOffset(node: unknown): number | undefined {
+    const start = (node as { range?: readonly number[] } | null)?.range?.[0];
+    if (
+      start === undefined ||
+      !isScalar(node) ||
+      node.source !== "" ||
+      node.value !== null
+    )
+      return start;
+    // The empty scalar of an explicit document is located at its end marker or EOF.
+    const trivia = /^(?:\s+|#[^\n\r]*)*/.exec(text.slice(start))![0];
+    return start + trivia.length;
   }
-  if (!json && !isMap(document.contents))
-    throw new ParseError("the top level of the document must be a map", 1, 1);
+  /**
+   * Where ruamel.yaml starts a node whose properties are `props`: at its anchor, else at its
+   * tag. A block map with neither starts where its first key does, at that key's first token.
+   */
+  const start = (node: unknown, props?: Props): number | undefined => {
+    const own =
+      props?.find((t) => t.type === "anchor") ??
+      props?.find((t) => t.type === "tag");
+    if (own) return own.offset;
+    const source = (node as { srcToken?: CST.Token } | null)?.srcToken;
+    if (source?.type !== "block-map") return undefined;
+    const key = (source.items[0]?.start ?? []).filter((t) =>
+      ["anchor", "tag", "explicit-key-ind"].includes(t.type),
+    );
+    return key.length ? Math.min(...key.map((t) => t.offset)) : undefined;
+  };
+  // ruamel.yaml composes the whole stream, document by document, before it counts the
+  // documents, and constructs the first only after that. So the first problem composing any
+  // document comes first, then a second document, then a problem constructing the first.
+  const constructing = (problem: YAMLError): boolean =>
+    problem.code === "DUPLICATE_KEY" ||
+    problem.code === "BAD_COLLECTION_TYPE" ||
+    (problem.code === "TAG_RESOLVE_FAILED" &&
+      problem.message.startsWith("Unresolved tag"));
+  // The yaml package's directive errors are left out: `directives` checks them as ruamel.yaml does.
+  const problems = (document: Document.Parsed): YAMLError[] =>
+    [...document.errors, ...document.warnings].filter(
+      (problem) => problem.code !== "BAD_DIRECTIVE",
+    );
+  const directives = (tokens: readonly CST.Directive[]): void => {
+    let version: readonly [number, number] | undefined;
+    const handles = new Set<string>();
+    for (const token of tokens) {
+      const found = scanDirective(text, token.offset, (problem, at) => {
+        throw located(`Invalid directive: ${problem}`, at);
+      });
+      if (found.version) {
+        if (version)
+          throw located(
+            "A document has at most one %YAML directive",
+            token.offset,
+          );
+        if (found.version[0] !== 1)
+          throw located(
+            `Unsupported YAML version ${found.version.join(".")}`,
+            token.offset,
+          );
+        version = found.version;
+      } else if (found.handle !== undefined) {
+        if (handles.has(found.handle))
+          throw located(
+            `The tag handle ${found.handle} is declared twice`,
+            token.offset,
+          );
+        handles.add(found.handle);
+      }
+    }
+    // Python's loader refuses another minor version without a position.
+    if (version && version[1] !== 1 && version[1] !== 2)
+      throw located(`Unsupported YAML version ${version.join(".")}`);
+  };
+  const compose = (document: Document.Parsed): void => {
+    const problem = problems(document).find((p) => !constructing(p));
+    const anchors = new Set<string>();
+    let unresolved = undefined as Alias | undefined;
+    visit(document, {
+      Node(_, node) {
+        if (!isAlias(node)) {
+          if (node.anchor) anchors.add(node.anchor);
+        } else if (!anchors.has(node.source)) {
+          unresolved = node;
+          return visit.BREAK;
+        }
+      },
+    });
+    // Whichever of the two comes first in the document.
+    const alias = unresolved?.range?.[0];
+    if (
+      unresolved &&
+      (!problem || (alias !== undefined && alias <= problem.pos[0]))
+    )
+      throw located(
+        `Unresolved alias (the anchor must be set before the alias): ${unresolved.source}`,
+        alias,
+      );
+    if (problem) throw located(problem.message, problem.pos[0]);
+  };
+  const roots: CST.Document[] = [];
+  let pending: CST.Directive[] = [];
+  for (const token of new Parser().parse(text)) {
+    if (token.type === "directive") pending.push(token);
+    else if (token.type === "document") {
+      directives(pending);
+      pending = [];
+      compose(documents[roots.length]!);
+      roots.push(token);
+    }
+  }
+  directives(pending);
+  if (pending.length)
+    throw located("Missing directives-end indicator line", text.length);
+  // An empty stream holds no document. Parsing it as one still reports a stray end marker,
+  // and returns null for a truly empty file.
+  const document = documents[0] ?? parseDocument(text);
+  if (!roots.length) compose(document);
+  const second = documents[1];
+  if (second)
+    throw located(
+      "An astra.yaml holds at most one YAML document",
+      start(second.contents, roots[1]?.start) ??
+        rootOffset(second.contents) ??
+        second.range[0],
+    );
+  const construction = problems(document).find(constructing);
+  if (construction) throw located(construction.message, construction.pos[0]);
   const starts = new WeakMap<object, number>();
-  const prefix = (node: any, tokens: any[] | undefined) => {
-    const offsets = (tokens ?? [])
-      .filter((t) => t.type === "anchor" || t.type === "tag")
-      .map((t) => t.offset);
-    if (node && typeof node === "object" && offsets.length)
-      starts.set(node, Math.min(...offsets));
+  const place = (node: unknown, props?: Props): void => {
+    const at = start(node, props);
+    if (at !== undefined && node && typeof node === "object")
+      starts.set(node, at);
   };
   function mark(node: any): void {
     if (isMap(node))
       for (const pair of node.items) {
-        prefix(pair.key, (pair as any).srcToken?.start);
-        prefix(pair.value, (pair as any).srcToken?.sep);
+        place(pair.key, (pair as any).srcToken?.start);
+        place(pair.value, (pair as any).srcToken?.sep);
         mark(pair.key);
         mark(pair.value);
       }
     else if (isSeq(node))
       for (const [i, item] of node.items.entries()) {
-        prefix(item, (node as any).srcToken?.items?.[i]?.start);
+        place(item, (node as any).srcToken?.items?.[i]?.start);
         mark(item);
       }
   }
+  place(document.contents, roots[0]?.start);
   mark(document.contents);
   const position = (
     path: Pointer,
@@ -346,7 +527,13 @@ function parse(bytes: Uint8Array, json = false): ParsedDocument {
       )?.key;
     }
     if (!node?.range) return undefined;
-    return point(starts.get(node) ?? node.range[0]);
+    return point(
+      starts.get(node) ??
+        (path.length === 0 && key === undefined
+          ? rootOffset(node)
+          : undefined) ??
+        node.range[0],
+    );
   };
   let value: unknown;
   try {
@@ -594,14 +781,15 @@ function normalize(raw: any): AuthoredAnalysis {
       ...tagged(v),
       inputs: v.inputs ?? [],
       decisions: v.decisions ?? [],
-      cases: v.cases ?? {},
+    })),
+    switches: map(raw.switches, (v) => ({
+      decision: v.decision,
+      cases: v.cases,
     })),
     decisions: map(raw.decisions, (v) => ({
       ...tagged(v),
       options: map(v.options, (o) => ({
         ...tagged(o),
-        requires: o.requires ?? [],
-        incompatible_with: o.incompatible_with ?? [],
         insights: o.insights ?? [],
       })),
     })),

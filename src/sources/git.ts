@@ -169,31 +169,6 @@ export class GitRepository implements Repository {
   }
 }
 
-export async function readGitmodules(
-  data: Uint8Array,
-): Promise<ReadonlyMap<string, string>> {
-  const result = await git(["config", "--file", "-", "--null", "--list"], data);
-  if (result.code) return new Map();
-  const sections = new Map<string, Record<string, string>>();
-  for (const record of result.stdout.toString("utf8").split("\0")) {
-    const newline = record.indexOf("\n");
-    if (newline < 0) continue;
-    const key = record.slice(0, newline);
-    const found = /^submodule\.(.*)\.(path|url)$/.exec(key);
-    if (!found) continue;
-    const section =
-      sections.get(found[1]!) ??
-      (Object.create(null) as Record<string, string>);
-    section[found[2]!] = record.slice(newline + 1);
-    sections.set(found[1]!, section);
-  }
-  return new Map(
-    [...sections.values()]
-      .filter((value) => value.path !== undefined && value.url !== undefined)
-      .map((value) => [value.path!, value.url!]),
-  );
-}
-
 /** Read a blob without retaining bytes beyond the requested prefix. */
 export function readBlob(
   repo: Repository,

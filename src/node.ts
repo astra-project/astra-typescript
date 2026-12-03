@@ -9,6 +9,7 @@ import type {
 export { NodeSourceProvider } from "./sources/node.js";
 export type { NodeSourceOptions } from "./sources/node.js";
 export type {
+  ResolveOptions,
   ResultContent,
   ResultResource,
   ResultReadOptions,
@@ -28,10 +29,10 @@ export async function validate(
 }
 export async function resolve(
   path?: string,
-  options: NodeSourceOptions = {},
+  options: NodeSourceOptions & engine.ResolveOptions = {},
 ): Promise<ResolvedAnalysis> {
   const provider = new NodeSourceProvider(options);
-  return engine.resolve(await provider.worktree(path));
+  return engine.resolve(await provider.worktree(path), options);
 }
 export async function status(
   path?: string,

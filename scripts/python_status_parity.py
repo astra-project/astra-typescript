@@ -62,13 +62,23 @@ def normalize(value):
     return value
 
 
+def ordered(value):
+    """`value` with each object's keys in their order, which == on dicts ignores: astra-tools
+    writes them in its data model's field order, and each map in an order of its own."""
+    if isinstance(value, dict):
+        return [(key, ordered(item)) for key, item in value.items()]
+    if isinstance(value, list):
+        return [ordered(item) for item in value]
+    return value
+
+
 def wrap(operation, original):
-    def compare(path=None, *, offline=False):
-        report = original(path, offline=offline)
+    def compare(path=None, **options):
+        report = original(path, **options)
         request = {
             "operation": operation,
             "path": None if path is None else os.fspath(path),
-            "options": {"offline": offline},
+            "options": dict(options),
         }
         if cache := os.environ.get("ASTRA_CACHE_DIR"):
             request["options"]["cacheDir"] = cache
@@ -87,11 +97,12 @@ def wrap(operation, original):
             normalize(report.to_json()),
         )
         COMPARISONS[operation] += 1
-        if actual != expected:
+        if ordered(actual) != ordered(expected):
+            same = actual == expected  # then only the key order differs: show it
             diff = "\n".join(
                 difflib.unified_diff(
-                    json.dumps(expected, indent=2, sort_keys=True).splitlines(),
-                    json.dumps(actual, indent=2, sort_keys=True).splitlines(),
+                    json.dumps(expected, indent=2, sort_keys=not same).splitlines(),
+                    json.dumps(actual, indent=2, sort_keys=not same).splitlines(),
                     fromfile=f"Python {operation}",
                     tofile=f"TypeScript {operation}",
                     lineterm="",

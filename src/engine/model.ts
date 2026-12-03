@@ -6,15 +6,7 @@ import type { Tree } from "../sources/types.js";
 export type Pointer = readonly (string | number)[];
 export type Kind = "input" | "output" | "switch" | "decision" | "universe";
 export type Field =
-  | "inputs"
-  | "decisions"
-  | "switch"
-  | "case"
-  | "requires"
-  | "incompatible_with"
-  | "selection"
-  | "artifact"
-  | "import";
+  "inputs" | "decisions" | "decision" | "case" | "selection" | "artifact";
 export interface Identity {
   readonly key: string;
   readonly folder: string;
@@ -28,12 +20,7 @@ export interface Element {
 }
 export type At = readonly [Element, Element | undefined];
 export type Outcome =
-  | "reached"
-  | "invalid"
-  | "outside"
-  | "missing"
-  | "absent"
-  | "unreachable";
+  "reached" | "invalid" | "outside" | "missing" | "absent" | "unreachable";
 export interface Declaration {
   readonly owner: Identity;
   readonly id: string;
@@ -85,13 +72,10 @@ export interface Switch {
 export const TAKES: Record<Field, readonly Kind[]> = {
   inputs: ["input", "output", "switch"],
   decisions: ["decision"],
-  switch: ["decision"],
+  decision: ["decision"],
   case: ["input", "output", "switch"],
-  requires: ["decision"],
-  incompatible_with: ["decision"],
   selection: ["decision"],
-  artifact: ["output", "switch"],
-  import: ["universe"],
+  artifact: ["output"],
 };
 export const jsonPointer = (pointer: Pointer): string =>
   pointer
@@ -99,8 +83,6 @@ export const jsonPointer = (pointer: Pointer): string =>
     .join("");
 export const identityName = (identity: Identity): string =>
   `${identity.folder || "."}${identity.commit ? ` at ${identity.commit}` : ""}`;
-export const chainKey = (chain: readonly Declaration[]): string =>
-  JSON.stringify(chain.map((d) => [d.owner.key, d.id]));
 export const atKey = (element: Element, universe?: Element): string =>
   JSON.stringify([element.key, universe?.key ?? null]);
 
@@ -142,28 +124,20 @@ export class Stack {
     }
     return found;
   }
-  resolveElement(written: string, kind: Kind): Element | undefined {
-    const parts = written.split(".");
-    const id = parts.pop()!;
-    let current = this.root;
-    for (const part of parts) {
-      const d = this.analyses.get(current)?.declarations.get(part);
-      if (d?.outcome !== "reached" || !d.reached) return undefined;
-      current = d.reached;
+  /** Shortest declaration paths, with equal-length alternatives ordered by id. */
+  keys(start = this.root, includeCommits = true): Map<Identity, string> {
+    const keys = new Map<Identity, string>([[start, ""]]);
+    for (const [owner, prefix] of keys) {
+      const declarations = this.analyses.get(owner)!.declarations;
+      for (const id of [...declarations.keys()].sort()) {
+        const d = declarations.get(id)!;
+        if (d.outcome !== "reached" || !d.reached || keys.has(d.reached))
+          continue;
+        if (includeCommits || d.declared.commit === undefined)
+          keys.set(d.reached, prefix ? `${prefix}.${id}` : id);
+      }
     }
-    const a = this.analyses.get(current)?.analysis;
-    if (!a) return undefined;
-    const found =
-      kind === "input"
-        ? Object.hasOwn(a.inputs, id)
-        : kind === "decision"
-          ? Object.hasOwn(a.decisions, id)
-          : kind === "universe"
-            ? Object.hasOwn(a.universes, id) &&
-              a.universes[id]!.analysis === undefined
-            : Object.hasOwn(a.outputs, id) &&
-              (a.outputs[id]!.switch !== undefined) === (kind === "switch");
-    return found ? this.element(current, kind, id) : undefined;
+    return keys;
   }
   analysis(identity: Identity): AuthoredAnalysis {
     const found = this.analyses.get(identity)?.analysis;

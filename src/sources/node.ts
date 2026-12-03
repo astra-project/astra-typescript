@@ -20,16 +20,9 @@ import {
   resolve,
   sep,
 } from "node:path";
-import {
-  GitRepository,
-  digestBlob,
-  git,
-  readBlob,
-  streamBlob,
-  readGitmodules,
-} from "./git.js";
-import { CacheError, NoAnalysisError, UnreachableError } from "./errors.js";
-import { dirname, join, liesInside, resolveRemote } from "./paths.js";
+import { GitRepository, digestBlob, git, readBlob, streamBlob } from "./git.js";
+import { CacheError, NoAnalysisError } from "./errors.js";
+import { join } from "./paths.js";
 import type {
   AnalysisSource,
   Declaration,
@@ -108,7 +101,10 @@ export class WorktreeTree implements Tree {
     string,
     Promise<Map<string, EntryKind> | undefined>
   >();
-  constructor(readonly top: string, readonly repo?: Repository) {
+  constructor(
+    readonly top: string,
+    readonly repo?: Repository,
+  ) {
     this.id = `worktree:${top}`;
   }
   private async entries(
@@ -185,63 +181,15 @@ export class WorktreeTree implements Tree {
       throw error;
     }
   }
-  private async holdingTop(folder: string): Promise<string> {
-    const parts = folder ? folder.split("/") : [];
-    for (let count = parts.length; count > 0; count -= 1) {
-      const prefix = parts.slice(0, count).join("/");
-      if ((await this.stat(prefix))?.kind === "gitlink") return prefix;
-    }
-    return "";
-  }
-  async holding(
-    folder: string,
-  ): Promise<{ repository: Repository; folder: string }> {
-    if (!this.repo) throw new Error(`${this.top} is in no repository`);
-    const inner = await this.holdingTop(folder);
-    return inner
-      ? {
-          repository: new GitRepository(nativeJoin(this.top, inner)),
-          folder: folder.slice(inner.length + 1),
-        }
-      : { repository: this.repo, folder };
-  }
   async tracked(
-    folder: string,
+    _folder: string,
     paths: Iterable<string>,
   ): Promise<ReadonlySet<string>> {
-    if (!this.repo) return new Set();
-    const inner = await this.holdingTop(folder);
-    const wanted = [...paths];
-    if (!inner) return this.repo.tracked(wanted);
-    const own = new Map(
-      wanted
-        .filter((path) => liesInside(path, inner))
-        .map((path) => [path.slice(inner.length + 1), path]),
-    );
-    return new Set(
-      [
-        ...(await new GitRepository(nativeJoin(this.top, inner)).tracked(
-          own.keys(),
-        )),
-      ].map((path) => own.get(path)!),
-    );
-  }
-  async locate(
-    path: string,
-  ): Promise<{ reader: Tree; path: string } | undefined> {
-    return (await this.stat(path))?.kind === "file"
-      ? { reader: this, path }
-      : undefined;
+    return this.repo ? this.repo.tracked(paths) : new Set();
   }
 }
 
 type TreeEntry = { readonly mode: string; readonly oid: string };
-type Found = {
-  readonly reader: CommitTree;
-  readonly path: string;
-  readonly mode: string;
-  readonly oid: string;
-};
 export class CommitTree implements Tree {
   readonly id: string;
   readonly commit: Commit;
@@ -253,9 +201,7 @@ export class CommitTree implements Tree {
     string,
     Promise<ReadonlyMap<string, TreeEntry>>
   >();
-  private readonly modules = new Map<string, Promise<CommitTree>>();
-  private rootObject?: Promise<Found>;
-  private urls?: Promise<ReadonlyMap<string, string>>;
+  private rootObject?: Promise<TreeEntry>;
   constructor(
     readonly repo: Repository,
     readonly revision: string,
@@ -298,7 +244,7 @@ export class CommitTree implements Tree {
     }
     return kept;
   }
-  private root(): Promise<Found> {
+  private root(): Promise<TreeEntry> {
     return (this.rootObject ??= (async () => {
       const object = await this.object(this.revision);
       if (!object || object.type !== "commit")
@@ -307,7 +253,7 @@ export class CommitTree implements Tree {
         object.bytes.toString("ascii"),
       )?.[1];
       if (!tree) throw noFile(this.revision);
-      return { reader: this, path: "", mode: "40000", oid: tree };
+      return { mode: "40000", oid: tree };
     })());
   }
   private tree(oid: string): Promise<ReadonlyMap<string, TreeEntry>> {
@@ -319,7 +265,7 @@ export class CommitTree implements Tree {
         const entries = new Map<string, TreeEntry>();
         const data = object.bytes;
         const width = oid.length / 2;
-        for (let start = 0; start < data.length; ) {
+        for (let start = 0; start < data.length;) {
           const space = data.indexOf(32, start);
           const nul = data.indexOf(0, space);
           entries.set(data.subarray(space + 1, nul).toString("utf8"), {
@@ -334,30 +280,16 @@ export class CommitTree implements Tree {
     }
     return kept;
   }
-  private async walk(path: string, cross = true): Promise<Found | undefined> {
+  private async walk(path: string): Promise<TreeEntry | undefined> {
     if (!validPath(path)) return undefined;
     let found = await this.root();
     for (const segment of path ? path.split("/") : []) {
-      if (found.mode === "160000" && cross)
-        found = await found.reader.inside(found);
       if (found.mode !== "40000") return undefined;
-      const entry = (await found.reader.tree(found.oid)).get(segment);
+      const entry = (await this.tree(found.oid)).get(segment);
       if (!entry) return undefined;
-      found = {
-        reader: found.reader,
-        path: found.path ? `${found.path}/${segment}` : segment,
-        ...entry,
-      };
+      found = entry;
     }
     return found;
-  }
-  private async found(path: string): Promise<Found | undefined> {
-    try {
-      return await this.walk(path);
-    } catch (error) {
-      if (error instanceof UnreachableError) return undefined;
-      throw error;
-    }
   }
   private async blob(
     oid: string,
@@ -370,12 +302,12 @@ export class CommitTree implements Tree {
     return bytes;
   }
   async read(path: string, limit?: number): Promise<Uint8Array> {
-    const found = await this.found(path);
+    const found = await this.walk(path);
     if (!found || !found.mode.startsWith("100")) throw noFile(path);
-    return found.reader.blob(found.oid, path, limit);
+    return this.blob(found.oid, path, limit);
   }
   async stat(path: string): Promise<Entry | undefined> {
-    const found = await this.found(path);
+    const found = await this.walk(path);
     if (!found) return undefined;
     const kind =
       (
@@ -388,38 +320,31 @@ export class CommitTree implements Tree {
     return kind === "symlink"
       ? {
           kind,
-          target: Buffer.from(
-            await found.reader.blob(found.oid, path),
-          ).toString("utf8"),
+          target: Buffer.from(await this.blob(found.oid, path)).toString(
+            "utf8",
+          ),
         }
       : { kind };
   }
   async *chunks(path: string): AsyncGenerator<Uint8Array> {
-    const found = await this.found(path);
+    const found = await this.walk(path);
     if (!found || !found.mode.startsWith("100")) throw noFile(path);
-    yield* streamBlob(found.reader.repo, found.oid, !this.provider.offline);
+    yield* streamBlob(this.repo, found.oid, !this.provider.offline);
   }
   async digest(path: string): Promise<Digest | undefined> {
-    const found = await this.found(path);
+    const found = await this.walk(path);
     if (!found || !found.mode.startsWith("100")) return undefined;
     const digest = await digestBlob(
-      found.reader.repo,
+      this.repo,
       found.oid,
       !this.provider.offline,
     );
     if (!digest)
-      throw noFile(
-        `${path} at ${found.reader.revision} isn't kept in the cache`,
-      );
+      throw noFile(`${path} at ${this.revision} isn't kept in the cache`);
     return digest;
   }
   async follow(_path: string): Promise<undefined> {
     return undefined;
-  }
-  async holding(
-    folder: string,
-  ): Promise<{ repository: Repository; folder: string }> {
-    return { repository: this.repo, folder };
   }
   async tracked(
     _folder: string,
@@ -427,55 +352,10 @@ export class CommitTree implements Tree {
   ): Promise<ReadonlySet<string>> {
     const kept = new Set<string>();
     for (const path of paths) {
-      const found = await this.walk(path, false);
+      const found = await this.walk(path);
       if (found && /^(100|120)/.test(found.mode)) kept.add(path);
     }
     return kept;
-  }
-  async locate(
-    path: string,
-  ): Promise<{ reader: Tree; path: string } | undefined> {
-    const found = await this.walk(path);
-    return found?.mode.startsWith("100")
-      ? { reader: found.reader, path: found.path }
-      : undefined;
-  }
-  private async moduleUrls(): Promise<ReadonlyMap<string, string>> {
-    return (this.urls ??= (async () => {
-      const found = await this.walk(".gitmodules", false);
-      const data = found
-        ? await this.blob(found.oid, ".gitmodules")
-        : new Uint8Array();
-      const base = this.url ?? (await this.repo.remoteUrl()) ?? this.repo.top;
-      const urls = new Map<string, string>();
-      for (const [path, url] of await readGitmodules(data)) {
-        const tidied = join("", path);
-        if (tidied !== undefined) urls.set(tidied, resolveRemote(base, url));
-      }
-      return urls;
-    })());
-  }
-  private inside(found: Found): Promise<Found> {
-    let kept = this.modules.get(found.path);
-    if (!kept) {
-      kept = (async () => {
-        const url = (await this.moduleUrls()).get(found.path);
-        const folder = nativeJoin(this.repo.top, found.path);
-        const local = (await exists(nativeJoin(folder, ".git")))
-          ? new GitRepository(folder)
-          : undefined;
-        const repo = await this.provider.remote(url, found.oid, local);
-        if (!repo) throw new UnreachableError(url, found.oid);
-        return new CommitTree(
-          repo,
-          found.oid,
-          this.provider,
-          repo === local ? undefined : url,
-        );
-      })();
-      this.modules.set(found.path, kept);
-    }
-    return kept.then((tree) => tree.root());
   }
 }
 
@@ -533,10 +413,7 @@ export class NodeSourceProvider implements SourceProvider {
     const actual = await realpath(folder);
     const root = repo ? posix(relative(repo.top, actual)) : "";
     const reader = new WorktreeTree(repo?.top ?? actual, repo);
-    if (
-      (await reader.stat(root ? `${root}/astra.yaml` : "astra.yaml"))?.kind !==
-      "file"
-    ) {
+    if (!repo && (await reader.stat("astra.yaml"))?.kind !== "file") {
       throw new NoAnalysisError(
         `${folder} has no astra.yaml file: give the folder of an analysis`,
       );
@@ -636,15 +513,12 @@ export class NodeSourceProvider implements SourceProvider {
         declaration.url,
       );
     }
+    const path = join(folder, declaration.path ?? "");
+    if (path === undefined) return { outcome: "outside" };
     if (declaration.commit !== undefined) {
-      if (!reader.repo)
-        return {
-          outcome: "absent",
-          folder: join(folder, declaration.path ?? ""),
-        };
-      const held = await reader.holding(folder);
-      const inner = join(held.folder, declaration.path ?? "");
-      let repository = held.repository;
+      if (path !== "") return { outcome: "missing", folder: path };
+      let repository = reader.repo;
+      if (!repository) return { outcome: "absent", folder: path };
       if (reader.commit?.repository !== undefined) {
         const remote = await this.remote(
           reader.commit.repository,
@@ -653,25 +527,26 @@ export class NodeSourceProvider implements SourceProvider {
         if (!remote)
           return {
             outcome: "unreachable",
-            folder: inner,
+            folder: path,
             url: reader.commit.repository,
             unreachable: [reader.commit.repository, declaration.commit],
           };
         repository = remote;
       } else if (!(await repository.hasCommit(declaration.commit)))
-        return { outcome: "absent", folder: inner };
-      if (inner === undefined) return { outcome: "outside" };
+        return { outcome: "absent", folder: path };
       const tree = await this.atCommit(
         repository,
         declaration.commit,
         reader.commit?.repository,
       );
-      return this.located(tree, inner, reader.commit?.repository);
+      return this.located(tree, path, reader.commit?.repository);
     }
-    const path = join(folder, declaration.path ?? "");
-    return path === undefined
-      ? { outcome: "outside" }
-      : this.located(reader, path, reader.commit?.repository);
+    const parts = path ? path.split("/") : [];
+    for (let i = 1; i <= parts.length; i++) {
+      if ((await reader.stat(parts.slice(0, i).join("/")))?.kind === "gitlink")
+        return { outcome: "outside", folder: path };
+    }
+    return this.located(reader, path, reader.commit?.repository);
   }
   private async located(
     reader: Tree,
@@ -679,37 +554,8 @@ export class NodeSourceProvider implements SourceProvider {
     url?: string,
   ): Promise<DeclarationSource> {
     const file = folder ? `${folder}/astra.yaml` : "astra.yaml";
-    try {
-      const found = reader.locate
-        ? await reader.locate(file)
-        : (await reader.stat(file))?.kind === "file"
-          ? { reader, path: file }
-          : undefined;
-      if (!found)
-        return {
-          outcome: "missing",
-          folder,
-          ...(url !== undefined ? { url } : {}),
-        };
-      return {
-        outcome: "reached",
-        reader: found.reader,
-        folder: dirname(found.path),
-        ...(found.reader.commit?.repository !== undefined
-          ? { url: found.reader.commit.repository }
-          : {}),
-      };
-    } catch (error) {
-      if (error instanceof UnreachableError)
-        return {
-          outcome: "unreachable",
-          folder,
-          ...(error.url !== undefined ? { url: error.url } : {}),
-          unreachable: [error.url, error.commit],
-        };
-      throw error;
-    }
+    if ((await reader.stat(file))?.kind !== "file")
+      return { outcome: "missing", folder, url };
+    return { outcome: "reached", reader, folder, url };
   }
 }
-
-export { analysisBelow, inRepository } from "./helpers.js";

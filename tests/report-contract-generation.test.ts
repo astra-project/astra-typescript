@@ -17,16 +17,15 @@ describe("pinned report contract", () => {
     })).not.toThrow();
   });
 
-  it("pins both the checked-out contract and the original golden-report oracle", () => {
-    const stage = execFileSync("git", ["ls-files", "--stage", "--", "upstream/astra-tools"], {
-      cwd: ROOT, encoding: "utf8",
-    });
-    const [, pin] = /^160000 ([0-9a-f]{40}) 0\tupstream\/astra-tools\n$/.exec(stage)!;
-    const revision = execFileSync("git", ["-C", UPSTREAM, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-    expect(pin).toBe(revision);
+  it("pins both upstream checkouts and uses the spec release named by the report fixtures", () => {
+    for (const path of ["upstream/astra-tools", "upstream/astra-spec"]) {
+      const pin = execFileSync("git", ["rev-parse", `:${path}`], { cwd: ROOT, encoding: "utf8" }).trim();
+      const head = execFileSync("git", ["-C", path, "rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim();
+      expect(pin).toBe(head);
+    }
     const fixtures = JSON.parse(readFileSync(resolve(UPSTREAM, "tests/report-fixtures/manifest.json"), "utf8"));
-    expect(fixtures.oracle.commit).toMatch(/^[0-9a-f]{40}$/);
-    expect(fixtures.specification.commit).toMatch(/^[0-9a-f]{40}$/);
+    const schema = JSON.parse(readFileSync(resolve(ROOT, "upstream/astra-spec/project/jsonschema/analysis.schema.json"), "utf8"));
+    expect(schema.$comment).toBe(`analysis schema version ${fixtures.specification.release}`);
   });
 
   it("explains how to initialize a missing submodule", () => {

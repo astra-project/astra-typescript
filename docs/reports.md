@@ -71,10 +71,11 @@ const comparison = selectResult(index, "outputs.comparison", "universes.alternat
 if (comparison) console.log([...walkResultDependencies(index, comparison.id)]);
 ```
 
-In the upstream `driven` fixture, the fit output belongs to analysis `stage`,
-while its baseline result belongs to the root analysis (`""`). The alternate
-comparison reads both the alternate fit and a result pinned to the stage's own
-local universe. Following result dependencies preserves both references.
+In the upstream `sub-analysis` fixture, `stage` declares the fit output and
+holds the bytes and provenance for `stage.fit#baseline`. The root universe
+`baseline` supplies the selection for `stage.decisions.method`.
+`getResultOwner` therefore returns the root for this varying result.
+Use `result.places[0]` for its paths in the repository.
 
 `ResolvedAnalysisIndex` provides four readonly maps:
 
@@ -92,7 +93,7 @@ local universe. Following result dependencies preserves both references.
 | --- | --- |
 | `getDeclaredAnalysis(index, analysisKey, declarationId)` | Follow one local declaration, including an alias back to the root |
 | `walkAnalyses(index, startKey = "")` | Depth-first declaration walk; each analysis appears once, so cycles terminate |
-| `getResultOwner(index, resultId)` | Find the universe's declaring analysis, or the output's for a result built once |
+| `getResultOwner(index, resultId)` | Find the universe’s analysis for a varying result, or the output’s analysis for a single result |
 | `getResult(index, outputRef, universeRef?)` | Exact output/universe lookup; omitting the universe requests only a result built once |
 | `selectResult(index, outputRef, universeRef)` | For a known universe, select the exact result or fall back to that output's result built once |
 | `getSelectedOption(index, universeRef, decisionRef)` | Find the option in the universe's effective selection; absence remains `undefined` |
@@ -111,14 +112,14 @@ array retains its dependency-first order.
 There is no implicit universe choice or inferred default option. A missing
 result does not establish that an output is inactive. `getCitedResults` returns
 all effective citations together for compatibility. `getEvidenceBindings` selects
-bindings by evaluation universe, including switches whose cases are built once.
+bindings by evaluation universe.
 Explicitly pinned evidence and universe-independent bindings remain applicable
 regardless of the requested universe. It returns `undefined` for older reports
 without bindings or for DOI evidence; an empty array means no evaluation matched.
 
 Each binding has an optional `universe` (evaluation context), `output` (canonical
 concrete target), `target_universe` (effective context after pins), and `result`
-(planned result ID). A binding without an output records a switch taking no case.
+(planned result ID). Earlier v1 reports can contain a binding without an output for an unresolved switch case.
 A target without a result is still useful for navigation. `cites` is the ordered
 unique list of result IDs from the bindings.
 
@@ -186,7 +187,7 @@ The version constants exported here identify the report format:
 These are independent of an analysis's authored `spec_version`. The resolved
 analysis holds a flat analysis graph and planned results across universes.
 `Evidence.artifact` retains the authored address in its declaring analysis's
-scope, including switches and pins; `Evidence.cites` identifies effective
+scope, including pins; `Evidence.cites` identifies effective
 planned results. Status keeps result state separate from byte availability.
 
 ## Exports
@@ -211,12 +212,9 @@ missing property. Messages are descriptive; use the code and path in programs.
 
 ## Pinned upstream contract
 
-`upstream/astra-tools` is a Git submodule pinned to the `0.3.0rc3` release at
-[`463b6a1`](https://github.com/astra-project/astra-tools/commit/463b6a151273dbd69594336c7968f6b84aa55962).
-The generator reads its report schema directly, and tests read its golden
-reports directly. The upstream fixture manifest separately records the Python
-oracle and spec revisions that produced those reports. These are report-decoding
-fixtures; passing them does not establish resolver conformance.
+The SDK generates its report types and schema from `upstream/astra-tools` at
+`v0.3.0rc5`. Tests compare against the golden reports from that checkout and the
+analysis cases in `astra-spec v0.1.0rc3`.
 
 Clone with `git clone --recurse-submodules`, or initialize an existing checkout:
 
