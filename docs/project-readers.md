@@ -13,8 +13,8 @@ interface AnalysisSource {
 `folder` is the requested directory relative to the tree root. Workflows read
 `astra.yaml` at that root, including when invoked from a sub-analysis. Paths use POSIX separators.
 A `Tree` represents a working tree or commit
-snapshot and supplies binary reads, exact entry kinds, tracking information,
-repository ownership, and explicit stand-in content access. It distinguishes
+snapshot and supplies binary reads, exact entry kinds, tracked paths, the
+repository and commit it reads, and stand-in content through `follow`. It distinguishes
 files, folders, symlinks and Git links. Regular source reads never follow symlinks.
 
 `SourceProvider` supplies declaration resolution, historical trees, remote commits
