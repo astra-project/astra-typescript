@@ -71,7 +71,7 @@ async function setup(objectFormat?: "sha1" | "sha256"): Promise<string> {
 async function record(commit: string): Promise<void> {
   const digest = await digestBytes(encode(RESULT));
   const input = await digestBytes(encode(INPUT));
-  const file = join(root, ".astra/records/result.json");
+  const file = join(root, ".astra/records/result.txt.json");
   await mkdir(dirname(file), { recursive: true });
   await writeFile(
     file,
@@ -124,7 +124,7 @@ describe("native status and resources", () => {
     expect((await stream.next()).done).toBe(true);
   });
 
-  it("streams an aliased result once from its later available place", async () => {
+  it("streams an aliased result once from its declaring analysis", async () => {
     git("init", "--quiet");
     await mkdir(join(root, "stage"));
     await writeFile(
@@ -166,8 +166,15 @@ universes:
       (item) => item.label === "Shared stage",
     )!.outputs[0]!;
     const result = report.results.find((item) => item.output === output.ref)!;
-    expect(result.places).toHaveLength(2);
-    const available = join(root, result.places[1]!.file_path);
+    expect(result.id).toBe("alias.fit#baseline");
+    expect(result.places).toEqual([
+      {
+        address: "fit#baseline",
+        file_path: "stage/results/baseline/fit.json",
+        record_path: "stage/.astra/records/baseline/fit.json.json",
+      },
+    ]);
+    const available = join(root, result.places[0]!.file_path);
     await mkdir(dirname(available), { recursive: true });
     await writeFile(available, '{"value":7}');
     const contents = [];
@@ -175,7 +182,7 @@ universes:
     expect(contents).toHaveLength(1);
     expect(contents[0]).toMatchObject({
       result: { id: result.id },
-      placeIndex: 1,
+      placeIndex: 0,
     });
     expect(text(contents[0]!.bytes)).toBe('{"value":7}');
   });
@@ -282,6 +289,12 @@ outputs:
     expect(await readInput(root, "inputs.raw")).toBeUndefined();
   });
 
+  it("requires a staging directory below the repository root", async () => {
+    await setup();
+    for (const commits of ["", ".", "..", "a/..", "../files", "/files"])
+      await expect(resolve(root, { commits })).rejects.toThrow(RangeError);
+  });
+
   it("reads a pinned historical result from its commit rather than the working file", async () => {
     const commit = await setup();
     await record(commit);
@@ -289,6 +302,10 @@ outputs:
     git("commit", "--quiet", "--message", "record");
     const historical = git("rev-parse", "HEAD");
     await mkdir(join(root, "driver"));
+    await writeFile(
+      join(root, "astra.yaml"),
+      'spec_version: "0.1.0"\nanalyses: {driver: {path: driver}}\n',
+    );
     await writeFile(
       join(root, "driver/astra.yaml"),
       `spec_version: "0.1.0"
@@ -309,13 +326,24 @@ outputs:
     const imported = resolved.results.find(
       (result) => result.commit?.id === historical,
     )!;
+    expect(resolved).toEqual(await resolve(root));
+    expect(
+      resolved.results.find((r) => r.id === "driver.summary")?.command,
+    ).toBeUndefined();
+    const staged = await resolve(join(root, "driver"), {
+      commits: ".cache/commits",
+    });
+    expect(staged.results.find((r) => r.id === "driver.summary")?.command).toBe(
+      `cat ../.cache/commits/${historical}/results/result.txt > results/summary.txt`,
+    );
+    expect(staged.results.find((r) => r.commit)?.command).toBeUndefined();
     expect(imported).toBeDefined();
     expect(text(await readResult(join(root, "driver"), imported.id))).toBe(
       RESULT,
     );
-    expect(text(await readInput(join(root, "driver"), "old.inputs.raw"))).toBe(
-      INPUT,
-    );
+    expect(
+      text(await readInput(join(root, "driver"), "driver.old.inputs.raw")),
+    ).toBe(INPUT);
     const contents = [];
     for await (const content of readResults(join(root, "driver")))
       contents.push(content);

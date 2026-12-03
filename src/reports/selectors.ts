@@ -35,7 +35,8 @@ export function* walkAnalyses(
   }
 }
 
-/** A varying result belongs to its universe's analysis; a once-built one to its output's. */
+/** The universe's analysis for a varying result, or the output's for a single result.
+ * Result.places gives the paths beside the declaring output in either case. */
 export function getResultOwner(
   index: ResolvedAnalysisIndex,
   resultId: string,

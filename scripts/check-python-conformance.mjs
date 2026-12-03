@@ -115,12 +115,8 @@ async function checkCase(
         ["commit", "--message", "files"],
       ])
         execFileSync("git", options, { cwd: work, env, stdio: "pipe" });
-    const expected = existsSync(join(folder, "expected.json"))
-      ? JSON.parse(await readFile(join(folder, "expected.json"), "utf8"))
-      : {};
-    const target = join(work, expected.root ?? ".");
     const oracle = JSON.parse(
-      execFileSync(python, [join(root, "scripts/python-oracle.py"), target], {
+      execFileSync(python, [join(root, "scripts/python-oracle.py"), work], {
         encoding: "utf8",
         env: {
           ...process.env,
@@ -131,7 +127,7 @@ async function checkCase(
       }),
     );
     const options = { cacheDir: join(place, "typescript-cache") };
-    const validation = await native.validate(target, options);
+    const validation = await native.validate(work, options);
     assert.deepStrictEqual(
       normalizedValidation(validation),
       normalizedValidation(oracle.validate),
@@ -142,7 +138,7 @@ async function checkCase(
       return;
     }
     for (const operation of ["resolve", "status"]) {
-      const actual = await native[operation](target, options);
+      const actual = await native[operation](work, options);
       assert.deepStrictEqual(
         normalize(actual),
         normalize(oracle[operation]),

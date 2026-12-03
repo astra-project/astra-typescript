@@ -192,32 +192,35 @@ describe("repository source trees", () => {
     expect(await new GitRepository(directory).objectFormat()).toBe("sha1");
   });
 
-  it("crosses committed gitlinks at their pinned tree and keeps tracking in its own repository", async () => {
+  it("keeps declarations and historical tree reads within the repository", async () => {
     const child = await repository("child");
     await writeFile(join(child, "data.txt"), "child\n");
-    const childHead = await commit(child);
+    await commit(child);
     const parent = await repository("parent");
     git(parent, "submodule", "add", "--quiet", child, "child");
     const head = await commit(parent);
     const provider = new NodeSourceProvider({ cacheDir: join(place, "cache") });
     const source = await provider.worktree(parent);
     const tree = await provider.atCommit(source.reader.repo!, head);
-    expect(text(await tree.read("child/data.txt"))).toBe("child\n");
+    await expect(tree.read("child/data.txt")).rejects.toMatchObject({
+      code: "ENOENT",
+    });
     expect(await tree.tracked("", ["child/data.txt", "child"])).toEqual(
       new Set(),
     );
     const located = await tree.locate!("child/astra.yaml");
-    expect(located?.reader.commit?.id).toBe(childHead);
-    expect(located?.path).toBe("astra.yaml");
-    const declared = await provider.declaration(tree, "", { path: "child" });
-    expect(declared).toMatchObject({
-      outcome: "reached",
-      folder: "",
-      reader: { commit: { id: childHead } },
-    });
-    expect(await source.reader.tracked("child", ["child/data.txt"])).toEqual(
-      new Set(["child/data.txt"]),
-    );
+    expect(located).toBeUndefined();
+    for (const reader of [source.reader, tree]) {
+      expect(
+        await provider.declaration(reader, "", { path: "child" }),
+      ).toMatchObject({
+        outcome: "outside",
+        folder: "child",
+      });
+      expect(await reader.tracked("child", ["child/data.txt"])).toEqual(
+        new Set(),
+      );
+    }
   });
 });
 

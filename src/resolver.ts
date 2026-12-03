@@ -14,7 +14,8 @@ import {
   type Resolved,
 } from "./engine/resolve.js";
 import { checkStatus } from "./engine/status.js";
-import { places } from "./engine/universes.js";
+import { join } from "./sources/paths.js";
+import { place } from "./engine/universes.js";
 import { look } from "./sources/standins.js";
 export type {
   AnalysisSource,
@@ -32,22 +33,34 @@ export type {
 export async function validate(
   source: AnalysisSource,
 ): Promise<ValidationReport> {
-  return (await validated(source.reader, source.folder, source.provider))
-    .report;
+  return (await validated(source.reader, source.provider)).report;
 }
-async function read(source: AnalysisSource): Promise<Resolved> {
-  const { report, context } = await validated(
-    source.reader,
-    source.folder,
-    source.provider,
-  );
+async function read(
+  source: AnalysisSource,
+  commits?: string,
+): Promise<Resolved> {
+  const { report, context } = await validated(source.reader, source.provider);
   if (!report.valid || !context) throw new InvalidAnalysisError(report);
-  return resolveContext(context);
+  return resolveContext(context, commits);
+}
+export interface ResolveOptions {
+  /** Repository-relative directory where the runner makes files from other commits available. */
+  readonly commits?: string;
 }
 export async function resolve(
   source: AnalysisSource,
+  options: ResolveOptions = {},
 ): Promise<ResolvedAnalysis> {
-  return (await read(source)).analysis;
+  const commits =
+    options.commits === undefined ? undefined : join("", options.commits);
+  if (
+    options.commits !== undefined &&
+    (!commits || options.commits.startsWith("/"))
+  )
+    throw new RangeError(
+      "commits must be a relative path to a folder below the repository root",
+    );
+  return (await read(source, commits)).analysis;
 }
 export async function status(source: AnalysisSource): Promise<StatusReport> {
   return checkStatus(await read(source), source.provider);
@@ -69,13 +82,11 @@ export async function readResult(
   if (!Number.isSafeInteger(placeIndex) || placeIndex < 0)
     throw new RangeError("placeIndex must be a non-negative integer");
   const resolved = await read(source);
-  const planned = resolved.planned.get(resultId);
-  if (!planned) return undefined;
-  const place = places(resolved.context.stack, planned)[placeIndex];
-  if (!place) return undefined;
+  const planned = resolved.results.get(resultId);
+  if (!planned || placeIndex !== 0) return undefined;
   return contentBytes(
-    resolved.context.stack.analyses.get(planned.owner)!.reader,
-    place.bytes,
+    resolved.context.stack.analyses.get(planned.output.analysis)!.reader,
+    place(resolved.context.stack, planned).bytes,
   );
 }
 /** Available result content from one place, retaining its resolved identity. */
@@ -94,7 +105,7 @@ export interface ResultResource {
   read(): Promise<Uint8Array>;
   chunks(): AsyncIterable<Uint8Array>;
 }
-/** Resolve once and yield lazy handles for the first available place of each result.
+/** Resolve once and yield lazy handles for each result with available content.
  * Worktree content is read when a handle is consumed, not snapshotted. Custom
  * providers without chunks() fall back to a whole-file read.
  */
@@ -106,36 +117,32 @@ export async function* resultResources(
   const stack = resolved.context.stack;
   for (const result of resolved.analysis.results) {
     if (options.filter && !options.filter(result)) continue;
-    const planned = resolved.planned.get(result.id)!;
-    const reader = stack.analyses.get(planned.owner)!.reader;
-    const locations = places(stack, planned);
-    for (let placeIndex = 0; placeIndex < locations.length; placeIndex += 1) {
-      const path = locations[placeIndex]!.bytes;
-      const found = await look(reader, path);
-      if (!found.here) continue;
-      const content = async () => {
-        const current = await look(reader, path);
-        if (!current.here)
-          throw new Error(`Result content is no longer available at ${path}`);
-        return current;
-      };
-      const read = async () => {
+    const planned = resolved.results.get(result.id)!;
+    const reader = stack.analyses.get(planned.output.analysis)!.reader;
+    const path = place(stack, planned).bytes;
+    const found = await look(reader, path);
+    if (!found.here) continue;
+    const content = async () => {
+      const current = await look(reader, path);
+      if (!current.here)
+        throw new Error(`Result content is no longer available at ${path}`);
+      return current;
+    };
+    const read = async () => {
+      const current = await content();
+      return current.file ? current.file.read() : reader.read(path);
+    };
+    yield {
+      result,
+      placeIndex: 0,
+      read,
+      async *chunks() {
         const current = await content();
-        return current.file ? current.file.read() : reader.read(path);
-      };
-      yield {
-        result,
-        placeIndex,
-        read,
-        async *chunks() {
-          const current = await content();
-          if (current.file?.chunks) yield* current.file.chunks();
-          else if (!current.file && reader.chunks) yield* reader.chunks(path);
-          else yield await read();
-        },
-      };
-      break;
-    }
+        if (current.file?.chunks) yield* current.file.chunks();
+        else if (!current.file && reader.chunks) yield* reader.chunks(path);
+        else yield await read();
+      },
+    };
   }
 }
 /** Stream whole files from one resolved plan; use resultResources for chunked reads. */

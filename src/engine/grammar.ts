@@ -8,10 +8,6 @@ export interface Reference {
   readonly address: Address;
   readonly pin?: string;
 }
-export interface OptionReference {
-  readonly decision: Address;
-  readonly option: string;
-}
 export function parseAddress(text: string): Address {
   const segments = text.split(".");
   return {
@@ -28,13 +24,6 @@ export function parseReference(text: string): Reference {
   return hash < 0
     ? { address: parseAddress(text) }
     : { address: parseAddress(text.slice(0, hash)), pin: text.slice(hash + 1) };
-}
-export function parseOptionReference(text: string): OptionReference {
-  const address = parseAddress(text);
-  return {
-    decision: parseAddress(address.declarations.join(".")),
-    option: address.id,
-  };
 }
 export const TEMPLATE = /\{\{|\}\}|\{([^}]*)\}/g;
 export function fill(

@@ -18,7 +18,7 @@ import {
 
 type JsonObject = Record<string, unknown>;
 
-function fixture(operation: string, name = "driven"): JsonObject {
+function fixture(operation: string, name = "sub-analysis"): JsonObject {
   const path = resolve("upstream/astra-tools/tests/report-fixtures", name, `${operation}.json`);
   return JSON.parse(readFileSync(path, "utf-8")) as JsonObject;
 }
@@ -58,7 +58,7 @@ function issues(action: () => unknown) {
 }
 
 describe.each(reports)("$operation report transport", (report) => {
-  it.each(["driven", "switch-status"])("accepts the unchanged Python %s golden", (name) => {
+  it.each(["sub-analysis", "switch-status"])("accepts the unchanged Python %s golden", (name) => {
     const candidate = fixture(report.operation, name);
     const before = JSON.stringify(candidate);
     expect(report.parse(candidate)).toBe(candidate);

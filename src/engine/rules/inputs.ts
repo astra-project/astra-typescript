@@ -1,35 +1,31 @@
 /** File ownership, tracking and reserved-path rules. */
 import type { Context } from "../universes.js";
-import type { Tree } from "../../sources/types.js";
+import type { Stack, Identity } from "../model.js";
 import { join, liesInside } from "../../sources/paths.js";
 import { BUILT_IN, look } from "../../sources/standins.js";
 import type { Diagnostic } from "../../reports/types.js";
 export const INPUT_CODES = new Set([
   "MISSING_INPUT_FILE",
   "INPUT_NOT_TRACKED",
-  "INPUT_IN_ANOTHER_ANALYSIS",
+  "MISPLACED_INPUT",
   "RESERVED_PATH",
 ]);
-async function analysisBelow(
-  reader: Tree,
-  folder: string,
-  path: string,
-): Promise<string | undefined> {
-  const segments = path.split("/").slice(0, -1);
-  let at = folder;
-  for (const segment of segments) {
-    at = at ? `${at}/${segment}` : segment;
-    const entry = await reader.stat(at);
-    if (!entry || !["folder", "gitlink"].includes(entry.kind)) return undefined;
-    if ((await reader.stat(`${at}/astra.yaml`))?.kind === "file") return at;
-  }
-  return undefined;
+export function subAnalyses(stack: Stack, identity: Identity): string[] {
+  return [...stack.analyses.keys()]
+    .filter(
+      (other) =>
+        other.commit === identity.commit &&
+        liesInside(other.folder, identity.folder),
+    )
+    .map((other) => other.folder)
+    .sort();
 }
 export async function checkInputs(context: Context): Promise<Diagnostic[]> {
   const found: Diagnostic[] = [];
   for (const [member, analysis] of context.stack.determined()) {
     const reader = member.reader,
-      folder = member.identity.folder;
+      folder = member.identity.folder,
+      inner = subAnalyses(context.stack, member.identity);
     const paths = new Map(
       Object.entries(analysis.inputs).map(([id, input]) => [
         id,
@@ -50,7 +46,7 @@ export async function checkInputs(context: Context): Promise<Diagnostic[]> {
         found.push(context.diagnostic(code, message, at));
       if (path === undefined) {
         emit(
-          "INPUT_IN_ANOTHER_ANALYSIS",
+          "MISPLACED_INPUT",
           `\`${input.path}\` goes above the top of the repository`,
         );
         continue;
@@ -83,16 +79,23 @@ export async function checkInputs(context: Context): Promise<Diagnostic[]> {
       }
       if (!liesInside(path, folder))
         emit(
-          "INPUT_IN_ANOTHER_ANALYSIS",
+          "MISPLACED_INPUT",
           `\`${input.path}\` is outside this analysis's folder`,
         );
       else {
-        const relative = folder ? path.slice(folder.length + 1) : path,
-          inner = await analysisBelow(reader, folder, relative);
-        if (inner !== undefined)
+        const reserved = ["results", ".astra"].find((name) =>
+          liesInside(path, join(folder, name)!),
+        );
+        const sub = inner.find((name) => liesInside(path, name));
+        if (reserved)
           emit(
-            "INPUT_IN_ANOTHER_ANALYSIS",
-            `\`${input.path}\` is inside \`${inner}\`, which holds an analysis of its own`,
+            "MISPLACED_INPUT",
+            `\`${input.path}\` is in the reserved folder \`${reserved}\``,
+          );
+        else if (sub)
+          emit(
+            "MISPLACED_INPUT",
+            `\`${input.path}\` belongs to sub-analysis \`${sub}\``,
           );
       }
     }
@@ -103,25 +106,9 @@ export async function checkInputs(context: Context): Promise<Diagnostic[]> {
           reserved.push(
             other.identity.folder ? `${other.identity.folder}/${name}` : name,
           );
-    const written: [readonly (string | number)[], string][] = [
-      ...Object.entries(analysis.inputs).map(
-        ([id, input]) =>
-          [["inputs", id, "path"], input.path] as [
-            readonly (string | number)[],
-            string,
-          ],
-      ),
-      ...Object.entries(analysis.analyses)
-        .filter(([, d]) => d.path !== undefined)
-        .map(
-          ([id, d]) =>
-            [["analyses", id, "path"], d.path!] as [
-              readonly (string | number)[],
-              string,
-            ],
-        ),
-    ];
-    for (const [pointer, path] of written) {
+    for (const [id, declaration] of Object.entries(analysis.analyses)) {
+      const path = declaration.path;
+      if (path === undefined) continue;
       const tidied = join(folder, path);
       if (tidied === undefined) continue;
       for (const reservedPath of reserved)
@@ -130,7 +117,7 @@ export async function checkInputs(context: Context): Promise<Diagnostic[]> {
             context.diagnostic(
               "RESERVED_PATH",
               `\`${path}\` lies inside \`${reservedPath}\`, which belongs to runners`,
-              context.at(member.identity, pointer),
+              context.at(member.identity, ["analyses", id, "path"]),
             ),
           );
           break;

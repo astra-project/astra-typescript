@@ -63,6 +63,21 @@ describe("native ASTRA document contract", () => {
       ).toBe("INVALID_SYNTAX");
     }
   });
+  it("reports a non-map document against the schema and locates a second YAML document", () => {
+    for (const value of ["", "# empty\n", "42", "[1, 2]", "---\n"]) {
+      expect(
+        loadAnalysisDocument(bytes(value), "astra.yaml").diagnostics,
+      ).toMatchObject([{ code: "WRONG_TYPE", location: { pointer: "" } }]);
+    }
+    expect(
+      loadAnalysisDocument(
+        bytes('spec_version: "0.1.0"\n---\na: b\n'),
+        "astra.yaml",
+      ).diagnostics,
+    ).toMatchObject([
+      { code: "INVALID_SYNTAX", location: { line: 3, column: 1 } },
+    ]);
+  });
   it("records source positions and unsupported minor versions", () => {
     const result = loadAnalysisDocument(
       bytes('spec_version: "0.0.14"\n'),

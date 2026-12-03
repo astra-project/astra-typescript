@@ -3,6 +3,7 @@ import Ajv2019 from "ajv/dist/2019.js";
 import type { ErrorObject, ValidateFunction } from "ajv";
 import {
   parseDocument,
+  parseAllDocuments,
   LineCounter,
   isMap,
   isSeq,
@@ -35,8 +36,6 @@ export interface AuthoredOption {
   description?: string;
   tags: readonly string[];
   excluded?: string;
-  requires: readonly string[];
-  incompatible_with: readonly string[];
   insights: readonly string[];
 }
 export interface AuthoredDecision {
@@ -50,15 +49,17 @@ export interface AuthoredRecipe {
   resources?: Resources;
 }
 export interface AuthoredOutput {
-  type?: string;
-  format?: string;
-  recipe?: AuthoredRecipe;
+  type: string;
+  format: string;
+  recipe: AuthoredRecipe;
   label?: string;
   description?: string;
   tags: readonly string[];
   inputs: readonly string[];
   decisions: readonly string[];
-  switch?: string;
+}
+export interface AuthoredSwitch {
+  decision: string;
   cases: Record<string, string>;
 }
 export interface AuthoredUniverse {
@@ -67,8 +68,6 @@ export interface AuthoredUniverse {
   tags: readonly string[];
   decisions: Record<string, string>;
   derived_from?: string;
-  analysis?: string;
-  universe?: string;
 }
 export interface AuthoredEvidence {
   doi?: string;
@@ -97,16 +96,13 @@ export interface AuthoredAnalysis {
   tags: readonly string[];
   inputs: Record<string, AuthoredInput>;
   outputs: Record<string, AuthoredOutput>;
+  switches: Record<string, AuthoredSwitch>;
   decisions: Record<string, AuthoredDecision>;
   universes: Record<string, AuthoredUniverse>;
   analyses: Record<string, AuthoredDeclaration>;
   prior_insights: Record<string, AuthoredInsight>;
   findings: Record<string, AuthoredInsight>;
 }
-export const isSwitch = (output: AuthoredOutput): boolean =>
-  output.switch !== undefined;
-export const isImport = (universe: AuthoredUniverse): boolean =>
-  universe.analysis !== undefined;
 export const jsonPointer = (path: Pointer): string =>
   path
     .map((x) => "/" + String(x).replace(/~/g, "~0").replace(/\//g, "~1"))
@@ -271,7 +267,7 @@ function parse(bytes: Uint8Array, json = false): ParsedDocument {
       throw jsonSyntaxError(text, error as Error);
     }
   }
-  const document = parseDocument(text, {
+  const documents = parseAllDocuments(text, {
     version: "1.2",
     schema: "core",
     lineCounter: lines,
@@ -284,6 +280,23 @@ function parse(bytes: Uint8Array, json = false): ParsedDocument {
     const start = lines.lineStarts[line - 1] ?? 0;
     return { line, column: Array.from(text.slice(start, offset)).length + 1 };
   };
+  // An empty stream may still contain invalid directives. Parsing it as a
+  // document preserves those diagnostics and returns null for a truly empty file.
+  const document = documents[0] ?? parseDocument(text);
+  const second = documents[1];
+  function rootOffset(node: typeof document.contents): number | undefined {
+    const start = node?.range?.[0];
+    if (
+      start === undefined ||
+      !isScalar(node) ||
+      node.source !== "" ||
+      node.value !== null
+    )
+      return start;
+    // The empty scalar of an explicit document is located at its end marker or EOF.
+    const trivia = /^(?:\s+|#[^\n\r]*)*/.exec(text.slice(start))![0];
+    return start + trivia.length;
+  }
   const problem = document.errors[0] ?? document.warnings[0];
   if (problem) {
     const pos = problem.pos?.[0];
@@ -294,8 +307,14 @@ function parse(bytes: Uint8Array, json = false): ParsedDocument {
       json ? undefined : at?.column,
     );
   }
-  if (!json && !isMap(document.contents))
-    throw new ParseError("the top level of the document must be a map", 1, 1);
+  if (second) {
+    const at = point(rootOffset(second.contents) ?? second.range![0]);
+    throw new ParseError(
+      "An astra.yaml holds at most one YAML document",
+      at.line,
+      at.column,
+    );
+  }
   const starts = new WeakMap<object, number>();
   const prefix = (node: any, tokens: any[] | undefined) => {
     const offsets = (tokens ?? [])
@@ -346,7 +365,13 @@ function parse(bytes: Uint8Array, json = false): ParsedDocument {
       )?.key;
     }
     if (!node?.range) return undefined;
-    return point(starts.get(node) ?? node.range[0]);
+    return point(
+      starts.get(node) ??
+        (path.length === 0 && key === undefined
+          ? rootOffset(node)
+          : undefined) ??
+        node.range[0],
+    );
   };
   let value: unknown;
   try {
@@ -594,14 +619,15 @@ function normalize(raw: any): AuthoredAnalysis {
       ...tagged(v),
       inputs: v.inputs ?? [],
       decisions: v.decisions ?? [],
-      cases: v.cases ?? {},
+    })),
+    switches: map(raw.switches, (v) => ({
+      decision: v.decision,
+      cases: v.cases,
     })),
     decisions: map(raw.decisions, (v) => ({
       ...tagged(v),
       options: map(v.options, (o) => ({
         ...tagged(o),
-        requires: o.requires ?? [],
-        incompatible_with: o.incompatible_with ?? [],
         insights: o.insights ?? [],
       })),
     })),

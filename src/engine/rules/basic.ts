@@ -1,8 +1,9 @@
 /** Reference, option, output, declaration, template and insight rules. */
 import type { Context } from "../universes.js";
 import { options } from "../universes.js";
+import { elements } from "../stack.js";
 import { TAKES, type Element, type Resolution } from "../model.js";
-import type { Diagnostic } from "../../reports/types.js";
+import type { Diagnostic, Location } from "../../reports/types.js";
 
 export const BASIC_CODES = new Set([
   "UNRESOLVED_ADDRESS",
@@ -11,7 +12,6 @@ export const BASIC_CODES = new Set([
   "OUTPUT_CYCLE",
   "DECLARATION_OUTSIDE_REPOSITORY",
   "MISSING_DECLARED_ANALYSIS",
-  "CLASHING_RESULT_NAME",
   "INVALID_INSIGHT_REF",
   "UNDECLARED_TEMPLATE_REF",
 ]);
@@ -24,7 +24,7 @@ export function checkBasic(context: Context): Diagnostic[] {
     file: Resolution["file"],
     pointer: readonly (string | number)[],
     key?: string,
-    related: readonly any[] = [],
+    related: readonly Location[] = [],
   ) =>
     out.push(
       context.diagnostic(
@@ -44,71 +44,32 @@ export function checkBasic(context: Context): Diagnostic[] {
     const analysis = stack.analyses.get(reached)?.analysis;
     return (
       !!analysis &&
-      Object.hasOwn(analysis.inputs, entry.address.id) &&
-      Object.hasOwn(analysis.outputs, entry.address.id)
+      TAKES[entry.field].filter((kind) =>
+        Object.hasOwn(elements(analysis, kind), entry.address.id),
+      ).length > 1
     );
   }
-  function inputCase(switch_: Element): Resolution | undefined {
-    const found: Resolution[] = [],
-      seen = new Set<Element>(),
-      path = new Set<Element>();
-    function walk(at: Element): boolean {
-      if (path.has(at) || context.onCycle(at)) return false;
-      if (seen.has(at)) return true;
-      path.add(at);
-      for (const entry of stack.switches.get(at)?.cases.values() ?? []) {
-        const target = entry.element;
-        if (!target) return false;
-        if (target.kind === "input") found.push(entry);
-        else if (target.kind === "switch" && !walk(target)) return false;
-      }
-      path.delete(at);
-      seen.add(at);
-      return true;
-    }
-    return walk(switch_) ? found[0] : undefined;
-  }
   for (const entry of stack.resolutions) {
-    if (!entry.element && !entry.undetermined && !ambiguous(entry)) {
-      const { address, chain } = entry;
-      let pointer = entry.pointer,
-        detail: string;
-      const through = address.segments.slice(0, chain.length).join(".");
-      if (chain.length < address.declarations.length) {
-        detail = `${through ? `\`${through}\` declares` : "this file declares"} no analysis \`${address.declarations[chain.length]}\``;
-        if (entry.field === "import") pointer = [...pointer, "analysis"];
-      } else if (
-        entry.field === "import" &&
-        (chain.at(-1)?.reached ?? entry.file) === entry.file
-      ) {
-        detail = `an import names a universe of another analysis, and \`${through}\` leads back to this one: a pin names this analysis's own universes without one`;
-        pointer = [...pointer, "analysis"];
-      } else {
-        const kind = TAKES[entry.field]
-          .filter((k) => k !== "switch")
-          .join(" or ");
-        detail = `${through ? `\`${through}\`` : "this analysis"} has no ${kind} \`${address.id}\``;
-        if (entry.field === "import") pointer = [...pointer, "universe"];
-      }
-      emit(
-        "UNRESOLVED_ADDRESS",
-        `\`${entry.written}\` names nothing: ${detail}`,
-        entry.file,
-        pointer,
-        entry.key,
-      );
-    } else if (entry.field === "artifact" && entry.element?.kind === "switch") {
-      const wrong = inputCase(entry.element);
-      if (wrong)
-        emit(
-          "UNRESOLVED_ADDRESS",
-          `\`${entry.written}\` names a switch whose case \`${wrong.written}\` names an input: evidence cites outputs`,
-          entry.file,
-          entry.pointer,
-          undefined,
-          [context.at(wrong.file, wrong.pointer)],
-        );
+    const committed = entry.chain.find((d) => d.declared.commit !== undefined);
+    let problem: string | undefined;
+    if (committed && TAKES[entry.field].includes("decision")) {
+      problem = `\`${entry.written}\` names a decision through the committed declaration \`${committed.id}\``;
+    } else if (!entry.element && !entry.undetermined && !ambiguous(entry)) {
+      const missing = entry.address.declarations[entry.chain.length];
+      problem = missing
+        ? `\`${entry.written}\` goes through an undeclared analysis \`${missing}\``
+        : `\`${entry.written}\` names no ${TAKES[entry.field].join(" or ")} here`;
+    } else if (
+      committed &&
+      entry.pin === undefined &&
+      entry.element &&
+      (entry.element.kind === "switch" ||
+        context.perUniverse.has(entry.element))
+    ) {
+      problem = `\`${entry.written}\` varies by universe at a commit: pin a universe of that repository`;
     }
+    if (problem)
+      emit("UNRESOLVED_ADDRESS", problem, entry.file, entry.pointer, entry.key);
     if (entry.option !== undefined) {
       let decision = entry,
         pointer = entry.pointer,
@@ -141,43 +102,48 @@ export function checkBasic(context: Context): Diagnostic[] {
         at = ["analyses", declaration.id, field];
       if (
         declaration.declared.path !== undefined &&
-        declaration.folder === undefined
+        declaration.outcome === "outside"
       )
         emit(
           "DECLARATION_OUTSIDE_REPOSITORY",
-          `\`${declaration.declared.path}\` goes above the top of the repository`,
+          `\`${declaration.declared.path}\` leaves the declaring repository`,
           member.identity,
           at,
         );
-      else if (declaration.outcome === "missing")
+      else if (declaration.outcome === "missing") {
+        const path = declaration.declared.path;
+        const committedSubfolder =
+          declaration.declared.commit !== undefined && declaration.folder;
         emit(
           "MISSING_DECLARED_ANALYSIS",
-          `the folder \`${declaration.folder || "."}\` holds no astra.yaml file (a symlink, or a path through one, is never followed)`,
+          committedSubfolder
+            ? `With a commit, the path must reach the repository root. \`${path}\` names a folder below it`
+            : `the folder \`${declaration.folder || "."}\` holds no astra.yaml file (a symlink, or a path through one, is never followed)`,
           member.identity,
           at,
         );
+      }
     }
-    for (const id of Object.keys(analysis.outputs)) {
-      if (Object.hasOwn(analysis.inputs, id))
+    const collections = ["inputs", "outputs", "switches"] as const;
+    for (const id of new Set(
+      collections.flatMap((field) => Object.keys(analysis[field])),
+    )) {
+      const shared = collections.filter((field) =>
+        Object.hasOwn(analysis[field], id),
+      );
+      if (shared.length > 1)
         emit(
           "AMBIGUOUS_ID",
-          `the input and the output \`${id}\` share an id, and Output.inputs takes both: rename one`,
+          `\`${id}\` occurs in ${shared.join(" and ")}`,
           member.identity,
-          ["outputs"],
+          [shared.at(-1)!],
           id,
-          [context.at(member.identity, ["inputs"], id)],
+          shared
+            .slice(0, -1)
+            .map((field) => context.at(member.identity, [field], id)),
         );
-      if (Object.hasOwn(analysis.analyses, id))
-        emit(
-          "CLASHING_RESULT_NAME",
-          `the output \`${id}\` shares its id with a declaration`,
-          member.identity,
-          ["outputs"],
-          id,
-          [context.at(member.identity, ["analyses"], id)],
-        );
-      const output = analysis.outputs[id]!;
-      if (output.switch !== undefined || !output.recipe) continue;
+    }
+    for (const [id, output] of Object.entries(analysis.outputs)) {
       for (const match of output.recipe.command.matchAll(
         /\{\{|\}\}|\{[^}]*\}|\{|\}/g,
       )) {

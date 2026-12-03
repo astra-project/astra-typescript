@@ -23,7 +23,7 @@ it.each(manifest.cases as string[])(
         cacheDir: join(place.place, "cache"),
       });
       const source = await provider.worktree(place.work);
-      const bound = await bind(source.reader, source.folder, provider);
+      const bound = await bind(source.reader, provider);
       expect(bound.diagnostics).toEqual([]);
       expect(bound.stack).toBeDefined();
       const actual = await resolve(new Context(bound.stack!));

@@ -1,4 +1,4 @@
-/** Universe inheritance, unused selections and option constraints. */
+/** Root universes, effective selections and pins. */
 import type { Context, Selection } from "../universes.js";
 import { namesOption, ownUniverses, options } from "../universes.js";
 import type { Element, Resolution } from "../model.js";
@@ -6,10 +6,11 @@ import type { Diagnostic, Location } from "../../reports/types.js";
 export const UNIVERSE_CODES = new Set([
   "UNKNOWN_DERIVED_FROM",
   "DERIVED_FROM_CYCLE",
-  "UNUSED_DECISION",
-  "INACTIVE_DECISION",
-  "MISSING_REQUIRED_OPTION",
-  "INCOMPATIBLE_OPTIONS",
+  "UNIVERSES_IN_SUB_ANALYSIS",
+  "DUPLICATE_ELEMENT",
+  "MISSING_DECISION",
+  "UNKNOWN_PIN_UNIVERSE",
+  "PIN_NOT_IDENTIFIED",
   "EXCLUDED_OPTION_SELECTED",
 ]);
 export function checkUniverses(context: Context): Diagnostic[] {
@@ -30,7 +31,7 @@ export function checkUniverses(context: Context): Diagnostic[] {
             "derived_from",
           ]),
           parent = analysis.universes[universe.derived_from];
-        if (!parent || parent.analysis !== undefined)
+        if (!parent)
           emit(
             "UNKNOWN_DERIVED_FROM",
             `\`${id}\` derives from \`${universe.derived_from}\`, which isn't one of this analysis's own universes`,
@@ -41,7 +42,7 @@ export function checkUniverses(context: Context): Diagnostic[] {
           while (true) {
             const next = analysis.universes[chain.at(-1)!]?.derived_from,
               entry = next === undefined ? undefined : analysis.universes[next];
-            if (!next || !entry || entry.analysis !== undefined) break;
+            if (!next || !entry) break;
             if (next === id) {
               emit(
                 "DERIVED_FROM_CYCLE",
@@ -55,59 +56,60 @@ export function checkUniverses(context: Context): Diagnostic[] {
           }
         }
       }
-  const blind = new Set(
-    [...context.runs.values()].flatMap((run) => [...run.blind]),
-  );
   for (const [member] of stack.determined()) {
-    const run = context.runs.get(member.identity)!,
-      universes = ownUniverses(stack, member.identity),
-      holding = new Map<Resolution, Element[]>();
-    for (const universe of universes) {
-      const selection = context.selections.get(universe);
-      for (const key of selection?.entries ??
-        context.written.get(universe) ??
-        []) {
-        const own = holding.get(key) ?? [];
-        own.push(universe);
-        holding.set(key, own);
-      }
-    }
-    for (const universe of universes) {
-      const selection = context.selections.get(universe);
-      for (const key of context.written.get(universe) ?? []) {
-        const decision = key.element;
-        if (!decision) continue;
-        const onBranch = (holding.get(key) ?? []).some((other) =>
-          run.branches.get(other)?.has(decision),
+    const top = member.identity;
+    const keys = top.folder ? undefined : stack.keys(top, false);
+    for (const universe of ownUniverses(stack, top)) {
+      if (top.folder)
+        emit(
+          "UNIVERSES_IN_SUB_ANALYSIS",
+          `Move universe \`${universe.id}\` to the root analysis`,
+          context.at(top, ["universes"], universe.id),
         );
-        const location = context.at(key.file, key.pointer, key.key);
-        if (!onBranch) {
-          if (!blind.has(member.identity))
-            emit(
-              "UNUSED_DECISION",
-              `\`${universe.id}\` sets \`${key.key}\`, which no branch of this analysis uses: remove the key`,
-              location,
-            );
-          continue;
-        }
-        if (
-          selection &&
-          !context.used(universe).has(decision) &&
-          !context.maybe(universe).has(decision)
-        )
+      const first = new Map<Element, Resolution>();
+      for (const entry of context.written.get(universe)!) {
+        if (!entry.element) continue;
+        const earlier = first.get(entry.element);
+        if (earlier)
           emit(
-            "INACTIVE_DECISION",
-            `\`${universe.id}\` sets \`${key.key}\`, which it doesn't use`,
-            location,
+            "DUPLICATE_ELEMENT",
+            `\`${entry.key}\` and \`${earlier.key}\` name the same decision`,
+            context.at(top, entry.pointer, entry.key),
+            [context.at(top, earlier.pointer, earlier.key)],
           );
+        else first.set(entry.element, entry);
+      }
+      const selection = context.selections.get(universe);
+      if (!selection || !keys) continue;
+      const pointer = ["universes", universe.id];
+      if (context.written.get(universe)!.length) pointer.push("decisions");
+      for (const [member, key] of keys) {
+        for (const id of Object.keys(stack.analysis(member).decisions)) {
+          if (!selection.options(stack.element(member, "decision", id)).size)
+            emit(
+              "MISSING_DECISION",
+              `\`${universe.id}\` selects nothing for \`${[key, id].filter(Boolean).join(".")}\``,
+              context.at(top, pointer),
+            );
+        }
       }
     }
   }
-  const pinned = new Map<Element, Set<Element>>();
-  for (const pin of context.runs.get(stack.root)!.pins) {
-    const used = pinned.get(pin.universe) ?? new Set<Element>();
-    for (const item of pin.uses) used.add(item);
-    pinned.set(pin.universe, used);
+  for (const entry of stack.resolutions) {
+    if (entry.pin === undefined || !entry.element) continue;
+    const u = context.pins.get(entry);
+    if (!u)
+      emit(
+        "UNKNOWN_PIN_UNIVERSE",
+        `The target's repository root has no universe \`${entry.pin}\``,
+        context.at(entry.file, entry.pointer),
+      );
+    else if (context.meaning.hasResult(entry.element, u) === false)
+      emit(
+        "PIN_NOT_IDENTIFIED",
+        `\`${entry.written}\` has no result in the pinned universe`,
+        context.at(entry.file, entry.pointer),
+      );
   }
   function place(
     selection: Selection,
@@ -127,12 +129,7 @@ export function checkUniverses(context: Context): Diagnostic[] {
   }
   for (const selection of context.selections.values())
     if (selection) {
-      const universe = selection.universe,
-        play = new Set([
-          ...context.used(universe),
-          ...(pinned.get(universe) ?? []),
-        ]),
-        maybe = context.maybe(universe);
+      const universe = selection.universe;
       for (const entry of selection.entries) {
         if (!namesOption(stack, entry)) continue;
         const decision = entry.element!,
@@ -147,35 +144,6 @@ export function checkUniverses(context: Context): Diagnostic[] {
             at,
             related,
           );
-        if (!play.has(decision) || maybe.has(decision)) continue;
-        for (const constraint of stack.resolutions) {
-          if (
-            constraint.owner !== decision ||
-            constraint.pointer[3] !== option ||
-            !["requires", "incompatible_with"].includes(constraint.field) ||
-            !namesOption(stack, constraint) ||
-            maybe.has(constraint.element!)
-          )
-            continue;
-          const isSelected =
-            play.has(constraint.element!) &&
-            selection.options(constraint.element!).has(constraint.option!);
-          const location = context.at(constraint.file, constraint.pointer);
-          if (constraint.field === "requires" && !isSelected)
-            emit(
-              "MISSING_REQUIRED_OPTION",
-              `${selects}, which requires \`${constraint.written}\`, and it isn't selected`,
-              at,
-              [...related, location],
-            );
-          if (constraint.field === "incompatible_with" && isSelected)
-            emit(
-              "INCOMPATIBLE_OPTIONS",
-              `${selects}, which is incompatible with \`${constraint.written}\`, selected too`,
-              at,
-              [...related, location],
-            );
-        }
       }
     }
   return found;

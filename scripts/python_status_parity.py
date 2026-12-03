@@ -63,12 +63,12 @@ def normalize(value):
 
 
 def wrap(operation, original):
-    def compare(path=None, *, offline=False):
-        report = original(path, offline=offline)
+    def compare(path=None, **options):
+        report = original(path, **options)
         request = {
             "operation": operation,
             "path": None if path is None else os.fspath(path),
-            "options": {"offline": offline},
+            "options": dict(options),
         }
         if cache := os.environ.get("ASTRA_CACHE_DIR"):
             request["options"]["cacheDir"] = cache

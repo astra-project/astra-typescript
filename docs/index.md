@@ -1,7 +1,7 @@
 # ASTRA TypeScript SDK
 
 The SDK implements ASTRA 0.1 validation, resolution, and provenance checking in
-TypeScript. Version 0.2 is a breaking cutover; analyses before ASTRA 0.1 are unsupported.
+TypeScript. The engine follows astra-spec v0.1.0rc3.
 
 ```ts
 import { validate, resolve, status } from "@astra-spec/sdk/node";
@@ -27,5 +27,5 @@ The shared report schemas come from a pinned astra-tools submodule. Authored
 schemas, rules, and conformance cases come from a pinned astra-spec submodule.
 Python is an explicit development/CI oracle, not a runtime dependency.
 
-This checkout prepares 0.2.0-rc.1. Build an npm tarball with `npm pack` to test the
-candidate before publication; see the [repository instructions](https://github.com/astra-project/astra-typescript#development-and-conformance).
+Build a local npm tarball with `npm pack` to test the SDK before publication.
+See the [repository instructions](https://github.com/astra-project/astra-typescript#development-and-conformance).

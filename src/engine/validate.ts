@@ -1,10 +1,6 @@
 /** Validate every document and semantic rule in one analysis stack. */
 import type { Tree, SourceProvider } from "../sources/types.js";
-import type {
-  Diagnostic,
-  Location,
-  ValidationReport,
-} from "../reports/types.js";
+import type { Diagnostic, ValidationReport } from "../reports/types.js";
 import { VALIDATION_REPORT_SCHEMA_VERSION } from "../reports/types.js";
 import { bind } from "./stack.js";
 import { Context } from "./universes.js";
@@ -13,7 +9,6 @@ import type { Declaration, Identity, Stack } from "./model.js";
 import { checkBasic, BASIC_CODES } from "./rules/basic.js";
 import { checkInputs, INPUT_CODES } from "./rules/inputs.js";
 import { checkUniverses, UNIVERSE_CODES } from "./rules/universes.js";
-import { checkDriving, DRIVING_CODES } from "./rules/driving.js";
 
 export interface Validated {
   readonly report: ValidationReport;
@@ -23,13 +18,12 @@ const COMMIT_CODES = new Set([
   "COMMIT_NOT_FOUND",
   "COMMIT_NOT_ANCESTOR",
   "REMOTE_UNREACHABLE",
-  "DECLARED_ANALYSIS_INVALID",
 ]);
 const checked = new Set([
   ...BASIC_CODES,
   ...INPUT_CODES,
   ...UNIVERSE_CODES,
-  ...DRIVING_CODES,
+  "MISSING_TOP_ANALYSIS",
   ...COMMIT_CODES,
   "NOT_IN_REPOSITORY",
   "UNSUPPORTED_SPEC_VERSION",
@@ -38,26 +32,6 @@ function unchecked(): string[] {
   return [...rules.values()]
     .filter((rule) => rule.layer === "validator" && !checked.has(rule.code))
     .map((rule) => rule.code);
-}
-function locationKey(at: Location): unknown[] {
-  return [
-    at.file,
-    at.pointer,
-    at.line ?? null,
-    at.column ?? null,
-    at.key ?? null,
-    at.commit ?? null,
-    at.url ?? null,
-  ];
-}
-function diagnosticKey(d: Diagnostic): string {
-  return JSON.stringify([
-    d.code,
-    d.level,
-    d.message,
-    locationKey(d.location),
-    d.related.map(locationKey),
-  ]);
 }
 function compare(a: Diagnostic, b: Diagnostic): number {
   const x = a.location,
@@ -104,100 +78,52 @@ function unreachable(
 
 export async function validated(
   reader: Tree,
-  folder: string,
   provider: SourceProvider,
 ): Promise<Validated> {
-  const cached = new Map<string, Validated>(),
-    active = new Set<string>();
-  async function judge(reader: Tree, folder: string): Promise<Validated> {
-    const key = JSON.stringify([reader.id, folder]),
-      file = folder ? `${folder}/astra.yaml` : "astra.yaml";
-    const held = cached.get(key);
-    if (held) return held;
-    if (active.has(key))
-      return {
-        report: {
-          root: file,
-          valid: true,
-          diagnostics: [],
-          unchecked: [],
-          schema_version: VALIDATION_REPORT_SCHEMA_VERSION,
-        },
-      };
-    active.add(key);
-    const loaded = await bind(reader, folder, provider),
-      found = [...loaded.diagnostics];
-    let context: Context | undefined;
+  const file = "astra.yaml";
+  let context: Context | undefined;
+  const diagnostics: Diagnostic[] = [];
+  if (reader.repo && (await reader.stat(file))?.kind !== "file") {
+    diagnostics.push(
+      diagnostic(
+        "MISSING_TOP_ANALYSIS",
+        "The repository root holds no astra.yaml file",
+        { file, pointer: "" },
+      ),
+    );
+  } else {
+    const loaded = await bind(reader, provider);
+    diagnostics.push(...loaded.diagnostics);
     if (!reader.repo)
-      found.push(
+      diagnostics.push(
         diagnostic(
           "NOT_IN_REPOSITORY",
-          "the analysis's folder isn't in the working tree of a git repository: make one with git init, or move the analysis into one",
+          "The analysis's folder is outside a git repository",
           { file, pointer: "" },
         ),
       );
     else if (loaded.stack) {
       context = new Context(loaded.stack);
-      const own = [
+      diagnostics.push(
         ...checkBasic(context),
         ...(await checkInputs(context)),
         ...checkUniverses(context),
-        ...checkDriving(context),
-      ];
-      const commitFound = await checkCommits(context, judge);
-      const judgedKeys = new Set(commitFound.map(diagnosticKey));
-      const leading = new Map<string, Location[]>();
-      for (const [member] of context.stack.determined())
-        if (member.identity.commit === context.stack.root.commit)
-          for (const declaration of member.declarations.values())
-            if (declaration.declared.commit !== undefined) {
-              const at = context.at(member.identity, [
-                "analyses",
-                declaration.id,
-              ]);
-              for (const identity of through(context.stack, declaration)) {
-                const inner = context.stack.analyses.get(identity)!,
-                  key = JSON.stringify([inner.file, identity.commit]);
-                const places = leading.get(key) ?? [];
-                places.push(at);
-                leading.set(key, places);
-              }
-            }
-      for (const item of own) {
-        const related = leading.get(
-          JSON.stringify([item.location.file, item.location.commit]),
-        );
-        found.push(
-          item.level === "error" &&
-            related?.length &&
-            !judgedKeys.has(diagnosticKey(item))
-            ? { ...item, related: [...item.related, ...related] }
-            : item,
-        );
-      }
-      found.push(...commitFound);
+        ...(await checkCommits(context)),
+      );
     }
-    const diagnostics = [
-      ...new Map(found.map((d) => [diagnosticKey(d), d])).values(),
-    ].sort(compare);
-    const report: ValidationReport = {
+  }
+  return {
+    context,
+    report: {
       root: file,
       valid: diagnostics.every((d) => d.level !== "error"),
-      diagnostics,
+      diagnostics: diagnostics.sort(compare),
       unchecked: unchecked(),
       schema_version: VALIDATION_REPORT_SCHEMA_VERSION,
-    };
-    const result = { report, ...(context ? { context } : {}) };
-    active.delete(key);
-    cached.set(key, result);
-    return result;
-  }
-  return judge(reader, folder);
+    },
+  };
 }
-async function checkCommits(
-  context: Context,
-  judge: (reader: Tree, folder: string) => Promise<Validated>,
-): Promise<Diagnostic[]> {
+async function checkCommits(context: Context): Promise<Diagnostic[]> {
   const out: Diagnostic[] = [],
     stack = context.stack;
   for (const [member] of stack.determined())
@@ -215,10 +141,8 @@ async function checkCommits(
         continue;
       }
       const got = declaration.unreachable?.[1] !== declared.commit;
-      if (declared.path !== undefined && got) {
-        const { repository } = await member.reader.holding(
-          member.identity.folder,
-        );
+      if (declared.path !== undefined && got && declaration.folder === "") {
+        const repository = member.reader.repo!;
         const descendant = member.identity.commit ?? (await repository.head());
         if (
           descendant &&
@@ -246,39 +170,6 @@ async function checkCommits(
               context.at(member.identity, ["analyses", declaration.id]),
             ),
           );
-      if (missing.length || !declaration.reached) continue;
-      const inner = stack.analyses.get(declaration.reached)!;
-      const result = await judge(inner.reader, inner.identity.folder);
-      if (
-        result.report.diagnostics.some(
-          (d) =>
-            d.code === "UNSUPPORTED_SPEC_VERSION" &&
-            d.location.file === inner.file &&
-            d.location.commit === inner.identity.commit,
-        )
-      )
-        continue;
-      const broken = result.report.diagnostics.filter(
-        (d) => d.level === "error",
-      );
-      if (broken.length) {
-        out.push(
-          context.diagnostic(
-            "DECLARED_ANALYSIS_INVALID",
-            `\`${declaration.id}\` names an analysis that isn't valid at its commit: it breaks ${[...new Set(broken.map((d) => d.code))].sort().join(", ")}`,
-            context.at(member.identity, ["analyses", declaration.id]),
-            broken.map((d) => d.location),
-          ),
-        );
-        out.push(...broken);
-      }
     }
   return out;
-}
-export async function validate(
-  reader: Tree,
-  folder: string,
-  provider: SourceProvider,
-): Promise<ValidationReport> {
-  return (await validated(reader, folder, provider)).report;
 }

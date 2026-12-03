@@ -86,8 +86,9 @@ universes:
 `;
 const switched =
   DOCUMENT.replace("inputs: [raw]", "inputs: [route]") +
-  `  route:
-    switch: method
+  `switches:
+  route:
+    decision: method
     cases: {a: raw, b: other}
 decisions:
   method: {options: {a: {}, b: {}}}
@@ -107,7 +108,7 @@ describe("native provenance-record transitions", () => {
       why: [
         {
           code: "INVALID_RECORD",
-          location: { file: ".astra/records/result.json", pointer: "" },
+          location: { file: ".astra/records/result.txt.json", pointer: "" },
         },
       ],
     });

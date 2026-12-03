@@ -1,8 +1,8 @@
 # ASTRA TypeScript SDK
 
 Native TypeScript validation, resolution, and provenance checking for **ASTRA 0.1**.
-The SDK is published as `@astra-spec/sdk`. This branch prepares **0.2.0-rc.1**;
-pre-0.1 analyses and the SDK's former recursive model are unsupported.
+The SDK is published as `@astra-spec/sdk`. Its native engine implements the
+`v0.1.0rc3` specification. Analyses still declare `spec_version: "0.1.0"`.
 
 The implementation is independent of Python. Python is used only by the explicit
 conformance job to compare results against the pinned astra-tools reference.
@@ -28,7 +28,8 @@ if (result) {
 }
 ```
 
-A path names the folder containing `astra.yaml`; the current folder is the default.
+A path can name any folder in the Git working tree. The SDK reads the root
+`astra.yaml` and follows its analysis declarations. Paths default to the current folder.
 `resolve` and `status` validate internally and throw `InvalidAnalysisError` carrying
 its `report` when a MUST rule is broken. Missing analyses and Git/cache failures
 have distinct error classes. Recipes are never executed.
@@ -39,7 +40,8 @@ Types and JSON match [astra-tools](https://github.com/astra-project/astra-tools)
 snake_case fields, omitted optional values, explicit empty collections, and fixed
 report-format versions. `ResolvedAnalysis` contains the declaration graph and all
 planned results across universes. `StatusReport` separates provenance state from
-byte availability. A result's owner can differ from its output's declaring analysis.
+byte availability. Each result and its provenance record live in the folder of
+the analysis declaring its output.
 
 ```ts
 import { parseResolvedAnalysis, indexResolvedAnalysis } from "@astra-spec/sdk/reports";
@@ -85,7 +87,7 @@ release packaging still check both initialized upstream repositories.
 Normal tests run without Python. The full spec analysis suite, document fixtures,
 portable report goldens, Git/source tests, and status transitions run in Node.
 The separate differential check requires an environment with the pinned Python
-reference (`astra-tools 0.3.0rc3`) installed:
+reference dependencies, including `astra-spec==0.1.0rc3`, installed:
 
 ```bash
 uv sync --frozen --project upstream/astra-tools

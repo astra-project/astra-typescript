@@ -19,7 +19,7 @@ describe("ASTRA 0.1 analysis conformance", () => {
       );
       const built = await buildCase(path);
       try {
-        const report = await validate(join(built.work, expected.root ?? "."), {
+        const report = await validate(built.work, {
           cacheDir: join(built.place, "cache"),
         });
         expect(report.valid, JSON.stringify(report.diagnostics, null, 2)).toBe(

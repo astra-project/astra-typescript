@@ -18,22 +18,32 @@ if (selected) {
 ## Resolved data
 
 `resolve` returns the same JSON shape as Python's `astra.api.resolve`. Analyses
-form a flat declaration graph; `""` identifies the driver. Declaration cycles
+form a flat declaration graph with `""` as the root key. Declaration cycles
 and aliases are retained, while canonical keys choose the shortest declaration
 chain with alphabetical tie-breaking. Planned results are ordered after their
 result dependencies.
 
-All universes are resolved together. Results identify their output, optional
-universe, all places, ordered input sources, and a rendered command when they can
-be built entirely from working-tree files. Driven subanalysis results belong to
-the driver's universes; results built once belong to their output's analysis.
-Pins can select results owned by another analysis or universe.
+Each working-tree output has one result, or one per root universe in which
+its selected branch exists. The report also includes results at commits that
+working-tree recipes or evidence need, with their dependencies. Runners choose
+which results to build.
 
-Switches and inheritance instructions are applied internally. `Result.inputs`
-holds effective dependencies; `Output.inputs` and `Analysis.switches` retain
-authored dependency edges, including unplanned branches. An output with no planned
-result is not necessarily inactive. Use the [graph helpers](reports.md#lookups-and-selections)
-to navigate the public model without parsing IDs.
+For example, the result `stage.fit#baseline` has the local record address
+`fit#baseline`. With a JSON output in the `stage` folder, the bytes are at
+`stage/results/baseline/fit.json` and the record is at
+`stage/.astra/records/baseline/fit.json.json`. A second declaration pointing
+to the same folder leads to the same result.
+
+`Result.inputs` lists the effective inputs after resolving switches and pins.
+`Output.inputs` and `Analysis.switches` preserve the authored references.
+Evidence cites an output, optionally pinned to a universe.
+
+For runners that stage historical files, `resolve(folder, { commits: ".cache/commits" })`
+renders working-tree commands using files at
+`.cache/commits/<commit>/<repository-relative path>`. Each command's paths are
+relative to its recipe's folder. Without this option, a working-tree recipe
+that needs a historical file has no rendered command. Committed results are
+read-only.
 
 ## Status
 
@@ -65,7 +75,7 @@ so historical paths are read from Git objects rather than accidentally from the
 current working tree. A stand-in whose content is unavailable returns
 `undefined`; pointer text is never returned as content.
 
-A result may have multiple places; select one with `placeIndex`. Resource access
+Each result has one place at `placeIndex: 0`. Resource access
 validates/resolves the analysis internally. It reads available content independently
 of provenance state; use `status` when deciding whether that content is suitable
 for publication or downstream work.
