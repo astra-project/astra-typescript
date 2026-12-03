@@ -181,24 +181,11 @@ export class WorktreeTree implements Tree {
       throw error;
     }
   }
-  async holding(
-    folder: string,
-  ): Promise<{ repository: Repository; folder: string }> {
-    if (!this.repo) throw new Error(`${this.top} is in no repository`);
-    return { repository: this.repo, folder };
-  }
   async tracked(
     _folder: string,
     paths: Iterable<string>,
   ): Promise<ReadonlySet<string>> {
     return this.repo ? this.repo.tracked(paths) : new Set();
-  }
-  async locate(
-    path: string,
-  ): Promise<{ reader: Tree; path: string } | undefined> {
-    return (await this.stat(path))?.kind === "file"
-      ? { reader: this, path }
-      : undefined;
   }
 }
 
@@ -359,11 +346,6 @@ export class CommitTree implements Tree {
   async follow(_path: string): Promise<undefined> {
     return undefined;
   }
-  async holding(
-    folder: string,
-  ): Promise<{ repository: Repository; folder: string }> {
-    return { repository: this.repo, folder };
-  }
   async tracked(
     _folder: string,
     paths: Iterable<string>,
@@ -374,12 +356,6 @@ export class CommitTree implements Tree {
       if (found && /^(100|120)/.test(found.mode)) kept.add(path);
     }
     return kept;
-  }
-  async locate(
-    path: string,
-  ): Promise<{ reader: Tree; path: string } | undefined> {
-    const found = await this.walk(path);
-    return found?.mode.startsWith("100") ? { reader: this, path } : undefined;
   }
 }
 
@@ -583,5 +559,3 @@ export class NodeSourceProvider implements SourceProvider {
     return { outcome: "reached", reader, folder, url };
   }
 }
-
-export { analysisBelow, inRepository } from "./helpers.js";

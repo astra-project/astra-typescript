@@ -209,8 +209,8 @@ describe("repository source trees", () => {
     expect(await tree.tracked("", ["child/data.txt", "child"])).toEqual(
       new Set(),
     );
-    const located = await tree.locate!("child/astra.yaml");
-    expect(located).toBeUndefined();
+    expect(await tree.stat("child")).toEqual({ kind: "gitlink" });
+    expect(await tree.stat("child/data.txt")).toBeUndefined();
     for (const reader of [source.reader, tree]) {
       expect(
         await provider.declaration(reader, "", { path: "child" }),

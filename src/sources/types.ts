@@ -32,15 +32,8 @@ export interface Tree {
     folder: string,
     paths: Iterable<string>,
   ): Promise<ReadonlySet<string>>;
-  holding(
-    folder: string,
-  ): Promise<{ readonly repository: Repository; readonly folder: string }>;
   /** Following is reserved for recognised large-file stand-ins. */
   follow(path: string): Promise<FollowedFile | undefined>;
-  /** Locate a file within this repository tree. */
-  locate?(
-    path: string,
-  ): Promise<{ readonly reader: Tree; readonly path: string } | undefined>;
   digest?(path: string): Promise<Digest | undefined>;
   chunks?(path: string): AsyncIterable<Uint8Array>;
 }
