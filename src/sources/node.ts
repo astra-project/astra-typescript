@@ -439,6 +439,7 @@ export class NodeSourceProvider implements SourceProvider {
     local?: Repository,
   ): Promise<Repository | undefined> {
     if (local && (await local.hasCommit(commit))) return local;
+    url ??= await local?.remoteUrl();
     if (url === undefined) return undefined;
     const key = JSON.stringify([url, commit]);
     let kept = this.got.get(key);
@@ -532,8 +533,16 @@ export class NodeSourceProvider implements SourceProvider {
             unreachable: [reader.commit.repository, declaration.commit],
           };
         repository = remote;
-      } else if (!(await repository.hasCommit(declaration.commit)))
-        return { outcome: "absent", folder: path };
+      } else {
+        // A shallow clone lacks earlier commits: read them from its remote.
+        const found = await this.remote(
+          undefined,
+          declaration.commit,
+          repository,
+        );
+        if (!found) return { outcome: "absent", folder: path };
+        repository = found;
+      }
       const tree = await this.atCommit(
         repository,
         declaration.commit,

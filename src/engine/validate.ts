@@ -1,5 +1,5 @@
 /** Validate every document and semantic rule in one analysis stack. */
-import type { Tree, SourceProvider } from "../sources/types.js";
+import type { Repository, Tree, SourceProvider } from "../sources/types.js";
 import type { Diagnostic, ValidationReport } from "../reports/types.js";
 import { VALIDATION_REPORT_SCHEMA_VERSION } from "../reports/types.js";
 import { bind } from "./stack.js";
@@ -108,7 +108,7 @@ export async function validated(
         ...checkBasic(context),
         ...(await checkInputs(context)),
         ...checkUniverses(context),
-        ...(await checkCommits(context)),
+        ...(await checkCommits(context, provider)),
       );
     }
   }
@@ -123,7 +123,28 @@ export async function validated(
     },
   };
 }
-async function checkCommits(context: Context): Promise<Diagnostic[]> {
+/**
+ * Whether `ancestor` precedes `descendant` in `repository`. In a shallow
+ * clone, history beyond the clone's edge is read from its remote's cache.
+ */
+async function descends(
+  provider: SourceProvider,
+  repository: Repository,
+  ancestor: string,
+  descendant: string,
+): Promise<boolean> {
+  if (await repository.isAncestor(ancestor, descendant)) return true;
+  for (const edge of (await repository.shallow?.()) ?? []) {
+    if (!(await repository.isAncestor(edge, descendant))) continue;
+    const remote = await provider.remote(await repository.remoteUrl(), edge);
+    if (remote && (await remote.isAncestor(ancestor, edge))) return true;
+  }
+  return false;
+}
+async function checkCommits(
+  context: Context,
+  provider: SourceProvider,
+): Promise<Diagnostic[]> {
   const out: Diagnostic[] = [],
     stack = context.stack;
   for (const [member] of stack.determined())
@@ -146,7 +167,7 @@ async function checkCommits(context: Context): Promise<Diagnostic[]> {
         const descendant = member.identity.commit ?? (await repository.head());
         if (
           descendant &&
-          !(await repository.isAncestor(declared.commit, descendant))
+          !(await descends(provider, repository, declared.commit, descendant))
         )
           out.push(
             context.diagnostic(

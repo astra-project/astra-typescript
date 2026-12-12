@@ -1,7 +1,8 @@
 /** Native Git access. No shell interpolation and no interactive authentication. */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { realpath } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
+import { isAbsolute, resolve } from "node:path";
 import type { Digest, Repository } from "./types.js";
 import { GitError } from "./errors.js";
 
@@ -149,9 +150,28 @@ export class GitRepository implements Repository {
   }
   async remoteUrl(): Promise<string | undefined> {
     const result = await git(["-C", this.top, "ls-remote", "--get-url"]);
-    return result.code === 0
-      ? result.stdout.toString().trim() || undefined
-      : undefined;
+    const url = result.code === 0 ? result.stdout.toString().trim() : "";
+    if (!url) return undefined;
+    // A relative path names a folder from this repository, not from a cache.
+    return /^[^/\\]{2,}:/.test(url) || isAbsolute(url)
+      ? url
+      : resolve(this.top, url);
+  }
+  async shallow(): Promise<readonly string[]> {
+    const result = await git([
+      "-C",
+      this.top,
+      "rev-parse",
+      "--git-path",
+      "shallow",
+    ]);
+    if (result.code) return [];
+    try {
+      const file = resolve(this.top, result.stdout.toString("utf8").trim());
+      return (await readFile(file, "ascii")).split("\n").filter(Boolean);
+    } catch {
+      return [];
+    }
   }
   async fetch(commit: string): Promise<boolean> {
     await git([

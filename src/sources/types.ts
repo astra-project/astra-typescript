@@ -20,6 +20,8 @@ export interface Repository {
   commit(revision: string): Promise<string | undefined>;
   isAncestor(ancestor: string, descendant: string): Promise<boolean>;
   remoteUrl(): Promise<string | undefined>;
+  /** The commits at the edge of a shallow clone's history; none in a full clone. */
+  shallow?(): Promise<readonly string[]>;
   tracked(paths: Iterable<string>): Promise<ReadonlySet<string>>;
 }
 export interface Tree {
@@ -61,6 +63,11 @@ export interface SourceProvider {
   readonly offline: boolean;
   worktree(path?: string): Promise<AnalysisSource>;
   atCommit(repository: Repository, commit: string, url?: string): Promise<Tree>;
+  /**
+   * A repository that holds `commit`: `local` if it has it, else the cache of
+   * `url`, or of `local`'s own remote when `url` is undefined, fetching the
+   * commit unless offline.
+   */
   remote(
     url: string | undefined,
     commit: string,

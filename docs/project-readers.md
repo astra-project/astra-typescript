@@ -19,7 +19,7 @@ files, folders, symlinks and Git links. Regular source reads never follow symlin
 
 `SourceProvider` supplies declaration resolution, historical trees, remote commits
 and offline behavior. `Repository` supplies HEAD/commit queries, ancestry,
-default remote and tracked paths. `FollowedFile` supports content reads and an
+default remote, an optional shallow-clone edge, and tracked paths. `FollowedFile` supports content reads and an
 optional streaming digest; `Tree` can also supply streaming digests.
 
 Browser and Jupyter hosts can implement these interfaces using their repository
@@ -41,6 +41,10 @@ const analysis = await resolve(source);
 The Node provider uses Git directly, reads commit objects without checking them
 out, and fetches declared remote roots into the cache. Local declarations stay
 inside one repository. A declaration with a commit must reach a repository root.
+A clone made a few commits deep (`git clone --depth 1`, as CI checkouts and
+hosted builds make) lacks earlier commits: the provider reads a commit it lacks,
+and the history needed to check that it is an ancestor, from the clone's default
+remote into the cache, unless offline. The clone itself is left unchanged.
 The provider recognizes Git LFS and git-annex stand-ins at the declared file path.
 It reads bounded prefixes to identify pointers and streams file content for hashing.
 

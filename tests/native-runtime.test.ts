@@ -10,6 +10,7 @@ import {
   readResult,
   readResults,
   resultResources,
+  validate,
   NodeSourceProvider,
   resolve,
   status,
@@ -377,6 +378,112 @@ outputs:
   });
 });
 
+describe("a clone made one commit deep", () => {
+  /** Make history in `root`, and clone it as CI checkouts and hosted builds do. */
+  async function shallow(declared: string): Promise<string> {
+    await mkdir(join(root, "driver"), { recursive: true });
+    await writeFile(
+      join(root, "astra.yaml"),
+      `${DOCUMENT}analyses:\n  driver: {path: driver}\n`,
+    );
+    await writeFile(
+      join(root, "driver/astra.yaml"),
+      `spec_version: "0.1.0"
+analyses:
+  old: {path: .., commit: "${declared}"}
+outputs:
+  summary:
+    type: report
+    format: txt
+    inputs: [old.result]
+    recipe: {command: "cat {inputs.old.result} > {output}"}
+`,
+    );
+    git("add", "--all");
+    git("commit", "--quiet", "--message", "driver");
+    const clone = join(root, "clone");
+    execFileSync("git", [
+      "clone",
+      "--quiet",
+      "--depth=1",
+      "--no-local",
+      pathToFileURL(root).href,
+      clone,
+    ]);
+    return clone;
+  }
+  const isShallow = (clone: string) =>
+    execFileSync("git", ["-C", clone, "rev-parse", "--is-shallow-repository"], {
+      encoding: "utf8",
+    }).trim();
+
+  it("reads an earlier commit it lacks from its remote, through the cache", async () => {
+    const commit = await setup();
+    await record(commit);
+    git("add", "--all");
+    git("commit", "--quiet", "--message", "record");
+    const historical = git("rev-parse", "HEAD");
+    const clone = await shallow(historical);
+    const options = { cacheDir: join(root, "cache") };
+
+    expect((await validate(clone, options)).diagnostics).toEqual([]);
+    const resolved = await resolve(clone, options);
+    expect(resolved).toEqual(await resolve(root, options));
+    const imported = resolved.results.find(
+      (result) => result.commit?.id === historical,
+    )!;
+    expect(text(await readResult(clone, imported.id, options))).toBe(RESULT);
+    // The record names a commit beyond the clone's history too.
+    const report = await status(clone, options);
+    expect(report.statuses.result?.state).toBe("unchanged");
+    expect(report).toEqual(await status(root, options));
+    expect(isShallow(clone)).toBe("true");
+
+    // A commit made in the clone, which its remote lacks, still descends.
+    await writeFile(join(clone, "notes.txt"), "local\n");
+    execFileSync("git", ["-C", clone, "add", "notes.txt"]);
+    execFileSync("git", [
+      "-c",
+      "user.name=Runtime tests",
+      "-c",
+      "user.email=runtime@astra.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      "-C",
+      clone,
+      "commit",
+      "--quiet",
+      "--message",
+      "unpushed",
+    ]);
+    expect((await validate(clone, options)).diagnostics).toEqual([]);
+  });
+
+  it("finds no earlier commit offline with an empty cache", async () => {
+    const historical = await setup();
+    const clone = await shallow(historical);
+    const report = await validate(clone, {
+      cacheDir: join(root, "cache"),
+      offline: true,
+    });
+    expect(report.diagnostics.map((d) => d.code)).toEqual(["COMMIT_NOT_FOUND"]);
+  });
+
+  it("still reports a commit of its remote that isn't an ancestor", async () => {
+    await setup();
+    git("switch", "--quiet", "--create", "side");
+    await writeFile(join(root, "data.txt"), "side\n");
+    git("commit", "--quiet", "--all", "--message", "side");
+    const side = git("rev-parse", "HEAD");
+    git("switch", "--quiet", "-");
+    const clone = await shallow(side);
+    const report = await validate(clone, { cacheDir: join(root, "cache") });
+    expect(report.diagnostics.map((d) => d.code)).toEqual([
+      "COMMIT_NOT_ANCESTOR",
+    ]);
+  });
+});
+
 it("filters lazy resources before content access and streams worktree and historical bytes", async () => {
   await setup();
   await mkdir(join(root, "results"));
@@ -433,13 +540,21 @@ it("does not read filtered content or buffer files while enumerating handles", a
   await writeFile(join(root, "results/result.txt"), RESULT);
   const source = await new NodeSourceProvider().worktree(root);
   const reads = vi.spyOn(source.reader, "read");
-  for await (const _ of resourcesFromSource(source, { filter: () => false })) {}
-  expect(reads.mock.calls.filter(([path]) => path === "results/result.txt")).toEqual([]);
+  for await (const _ of resourcesFromSource(source, { filter: () => false })) {
+  }
+  expect(
+    reads.mock.calls.filter(([path]) => path === "results/result.txt"),
+  ).toEqual([]);
   reads.mockClear();
   const resources = [];
-  for await (const resource of resourcesFromSource(source)) resources.push(resource);
+  for await (const resource of resourcesFromSource(source))
+    resources.push(resource);
   expect(resources).toHaveLength(1);
-  expect(reads.mock.calls.filter(([path]) => path === "results/result.txt").every(([, limit]) => limit !== undefined)).toBe(true);
+  expect(
+    reads.mock.calls
+      .filter(([path]) => path === "results/result.txt")
+      .every(([, limit]) => limit !== undefined),
+  ).toBe(true);
   // Older custom source providers remain usable without a streaming implementation.
   source.reader.chunks = undefined;
   const chunks = [];
@@ -457,9 +572,14 @@ it("refreshes stand-ins when a lazy handle is consumed after worktree changes", 
   for await (const resource of resultResources(root)) handles.push(resource);
   const resource = handles[0]!;
   const digest = await digestBytes(encode(RESULT));
-  await writeFile(path, `version https://git-lfs.github.com/spec/v1\noid ${digest.content_hash}\nsize ${digest.size}\n`);
+  await writeFile(
+    path,
+    `version https://git-lfs.github.com/spec/v1\noid ${digest.content_hash}\nsize ${digest.size}\n`,
+  );
   expect(await readResult(root, "result")).toBeUndefined();
-  await expect(resource.read()).rejects.toThrow("Result content is no longer available");
+  await expect(resource.read()).rejects.toThrow(
+    "Result content is no longer available",
+  );
   await expect(async () => {
     for await (const _ of resource.chunks()) {
     }
