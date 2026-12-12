@@ -1,7 +1,7 @@
 [project]
 site_name = "ASTRA TypeScript SDK"
 site_url = "https://astra-project.github.io/astra-typescript/"
-site_description = "Validate ASTRA projects and open them as resolved TypeScript data"
+site_description = "TypeScript API for ASTRA 0.1 validation, resolution and provenance checking"
 site_author = "Lightcone Research"
 repo_url = "https://github.com/astra-project/astra-typescript"
 repo_name = "astra-project/astra-typescript"
@@ -10,12 +10,12 @@ copyright = "&copy; 2026 Lightcone Research"
 docs_dir = "docs"
 
 nav = [
-  {"Home" = "index.md"},
-  {"Validate" = "validation.md"},
-  {"Resolve" = "resolution.md"},
-  {"Python report contract" = "reports.md"},
-  {"Repository sources" = "project-readers.md"},
+  {"Overview" = "index.md"},
   {"API reference" = "api.md"},
+  {"Validation" = "validation.md"},
+  {"Resolution and status" = "resolution.md"},
+  {"Report contract" = "reports.md"},
+  {"Repository sources" = "project-readers.md"},
   {"ASTRA specification" = "https://astra-spec.org/latest/"},
 ]
 

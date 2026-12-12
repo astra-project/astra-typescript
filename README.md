@@ -1,66 +1,33 @@
 # ASTRA TypeScript SDK
 
-Native TypeScript validation, resolution, and provenance checking for **ASTRA 0.1**.
-The SDK is published as `@astra-spec/sdk`. Its native engine implements the
-`v0.1.0rc3` specification. Analyses still declare `spec_version: "0.1.0"`.
+`@astra-spec/sdk` validates [ASTRA 0.1](https://astra-spec.org/) analyses,
+resolves results across universes and checks provenance records. It uses Git
+directly and requires no Python installation.
 
-The implementation is independent of Python. Python is used only by the explicit
-conformance job to compare results against the pinned astra-tools reference.
+## Use the SDK
 
-## Node workflows
+For a local analysis, use Node.js 20 or later and Git.
 
-Node.js 20+ and Git are required for repository-backed workflows.
+```bash
+npm install --save-exact @astra-spec/sdk@0.2.0-rc3
+```
 
-```ts
-import { validate, resolve, status, readResult } from "@astra-spec/sdk/node";
-import { indexResolvedAnalysis, selectResult } from "@astra-spec/sdk";
+Save this as `check.mjs` and run `node check.mjs` in the analysis repository.
 
-const validation = await validate("/path/to/analysis");
-if (!validation.valid) console.error(validation.diagnostics);
+```js
+import { validate } from "@astra-spec/sdk/node";
 
-const analysis = await resolve("/path/to/analysis", { offline: true });
-const index = indexResolvedAnalysis(analysis);
-const result = selectResult(index, "outputs.fit", "universes.baseline");
-const report = await status("/path/to/analysis", { offline: true });
-if (result) {
-  console.log(report.statuses[result.id]);
-  const bytes = await readResult("/path/to/analysis", result.id, { offline: true });
+const report = await validate();
+for (const diagnostic of report.diagnostics) {
+  console.log(diagnostic.code, diagnostic.message);
 }
+console.log(report.valid ? "Valid analysis" : "Invalid analysis");
 ```
 
-A path can name any folder in the Git working tree. The SDK reads the root
-`astra.yaml` and follows its analysis declarations. Paths default to the current folder.
-`resolve` and `status` validate internally and throw `InvalidAnalysisError` carrying
-its `report` when a MUST rule is broken. Missing analyses and Git/cache failures
-have distinct error classes. Recipes are never executed.
-
-## One public report contract
-
-Types and JSON match [astra-tools](https://github.com/astra-project/astra-tools):
-snake_case fields, omitted optional values, explicit empty collections, and fixed
-report-format versions. `ResolvedAnalysis` contains the declaration graph and all
-planned results across universes. `StatusReport` separates provenance state from
-byte availability. Each result and its provenance record live in the folder of
-the analysis declaring its output.
-
-```ts
-import { parseResolvedAnalysis, indexResolvedAnalysis } from "@astra-spec/sdk/reports";
-const analysis = parseResolvedAnalysis(JSON.parse(serializedReport));
-const index = indexResolvedAnalysis(analysis);
-```
-
-The root entry point exports report types, decoders, selectors, and host-neutral
-workflows. `/reports` provides report-only access; `/resolver` exposes workflows
-for an injected `AnalysisSource`. `/node` supplies filesystem/Git access. Browser
-hosts can implement `SourceProvider` without a Python service.
-
-Numbers use JavaScript `number`. Integer values beyond `Number.MAX_SAFE_INTEGER`
-can lose precision, as with `JSON.parse`; no bigint or string representation is
-introduced into the shared JSON contract.
-
-See the [API](docs/api.md), [validation](docs/validation.md),
-[resolution/status](docs/resolution.md), [source interfaces](docs/project-readers.md),
-and [report contract](docs/reports.md) guides.
+The [SDK reference](docs/index.md) covers the [Node API](docs/api.md),
+[validation](docs/validation.md), [resolution and status](docs/resolution.md),
+[report decoders and selectors](docs/reports.md) and
+[custom repository sources](docs/project-readers.md).
 
 ## Development and conformance
 
@@ -77,17 +44,20 @@ npm pack
 ```
 
 For an existing checkout, initialize both pinned sources with
-`git submodule update --init`. Generated runtime schema data is committed;
-the npm tarball excludes both upstream repositories.
+`git submodule update --init`. The npm package ships the generated
+schema data and excludes both upstream repositories.
 
-Git dependencies build through `prepare` using the committed schema data, so
-consumers can pin an SDK commit before its npm release. Source conformance and
-release packaging still check both initialized upstream repositories.
+The SDK generates its report types and JSON Schema from `upstream/astra-tools`
+and its ASTRA schemas and rules from `upstream/astra-spec`. To change a pin,
+check out the intended commit in that submodule and run `npm run reports:generate`
+or `npm run spec:generate`, respectively. Commit the updated submodule pointer
+and generated files together. Both generators work offline with initialized
+submodules.
 
 Normal tests run without Python. The full spec analysis suite, document fixtures,
 portable report goldens, Git/source tests, and status transitions run in Node.
-The separate differential check requires an environment with the pinned Python
-reference dependencies, including `astra-spec==0.1.0rc3`, installed:
+The separate conformance check uses the Python dependencies pinned in
+`upstream/astra-tools/uv.lock`.
 
 ```bash
 uv sync --frozen --project upstream/astra-tools
@@ -96,12 +66,11 @@ ASTRA_PYTHON="$PWD/upstream/astra-tools/.venv/bin/python" npm run test:conforman
 
 It compares validation diagnostics and resolved/status data against Python on the
 same temporary repositories. Human diagnostic wording and diagnostic ordering
-are normalized; semantically ordered arrays and report contents are retained.
+are normalized. Semantically ordered arrays and report contents are retained.
 It also reuses the pinned Python resolution, switch, and status scenarios,
 comparing their public reports with the built TypeScript SDK. Those scenarios
 read fixtures from the pinned spec submodule rather than a downloaded archive.
 
-To review this candidate before publication, install the tarball produced by
-`npm pack` into a separate project. No package is published by these commands.
+To test the package in another project, install the tarball produced by `npm pack`.
 
 BSD-3-Clause. See [LICENSE](LICENSE).

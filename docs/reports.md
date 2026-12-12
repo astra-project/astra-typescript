@@ -1,83 +1,70 @@
-# Python report contract
+# Report contract
 
-`@astra-spec/sdk/reports` exposes the ASTRA 0.1 report model returned by
-`astra.api.validate`, `astra.api.resolve`, and `astra.api.status`. It provides
-generated TypeScript types and runtime decoders, with the same JSON field names
-and version markers as Python.
-
-The root entry point also exports this contract and the host-neutral ASTRA 0.1
-engine. `/reports` provides transport-only access; `/node` provides native
-filesystem/Git workflows. SDK 0.2 supports ASTRA 0.1 exclusively.
+`@astra-spec/sdk/reports` provides types, decoders and lookups for the JSON
+reports shared by the TypeScript SDK, the Python SDK and the ASTRA CLI.
+These functions work without Git or access to the original analysis.
 
 ## Decode a report
 
+Pass a parsed JSON object to the decoder for the corresponding report.
+
+| CLI output | Decoder | Type guard |
+| --- | --- | --- |
+| `astra validate astra.yaml --json` | `parseValidationReport` | `isValidationReport` |
+| `astra info --json` | `parseResolvedAnalysis` | `isResolvedAnalysis` |
+| `astra status --json` | `parseStatusReport` | `isStatusReport` |
+
+With no file argument, `astra validate --json` returns an array. Decode each
+entry separately.
+
+The decoders check JSON values, required collections and the report version.
+They return the original object or throw [`ReportValidationError`](#exports).
+The type guards perform the same checks and return a boolean. Neither operation
+checks reference integrity or repeats [analysis validation](validation.md).
+
+For example, save the output of `astra info --json` as `analysis.json` and
+read it in Node.js.
+
 ```ts
-import {
-  parseResolvedAnalysis,
-  ReportValidationError,
-  type ResolvedAnalysis,
-} from "@astra-spec/sdk/reports";
+import { readFile } from "node:fs/promises";
+import { parseResolvedAnalysis } from "@astra-spec/sdk/reports";
 
-const candidate: unknown = JSON.parse(serializedReport);
-
-try {
-  const analysis: ResolvedAnalysis = parseResolvedAnalysis(candidate);
-  console.log(analysis.analyses, analysis.results);
-} catch (error) {
-  if (error instanceof ReportValidationError) {
-    console.error(error.report, error.issues);
-  } else {
-    throw error;
-  }
-}
+const text = await readFile("analysis.json", "utf8");
+const report = parseResolvedAnalysis(JSON.parse(text));
+console.log(report.results);
 ```
-
-Use `parseValidationReport` or `parseStatusReport` for those report kinds.
-The parsers accept already-deserialized values, perform no project I/O, and
-return the original object unchanged. They check JSON values and the structural
-report schema, including required collections and the report version. They do
-not resolve references or repeat ASTRA's semantic validation.
-
-The `isResolvedAnalysis`, `isValidationReport`, and `isStatusReport` type guards
-perform the same checks and return a boolean.
 
 ## Lookups and selections
 
-Build indexes when a consumer needs repeated lookups. Indexes hold the original
-objects and derive ownership from the analysis collections, without parsing
-element refs or result IDs:
+Index a resolved analysis for repeated lookups. The index keeps references to
+the original objects. Treat the report and index as read-only after indexing.
 
 ```ts
 import {
   indexResolvedAnalysis,
-  parseResolvedAnalysis,
-  selectResult,
   getResultOwner,
   walkResultDependencies,
+  type ResolvedAnalysis,
 } from "@astra-spec/sdk/reports";
 
-const report = parseResolvedAnalysis(candidate);
-const index = indexResolvedAnalysis(report);
-const output = index.elementByRef.get("stage.outputs.fit");
+function inspect(report: ResolvedAnalysis, resultId: string) {
+  const index = indexResolvedAnalysis(report);
+  const result = index.resultById.get(resultId);
+  if (!result) return;
 
-if (output?.collection === "outputs") {
-  console.log(output.analysis.key, output.element.format);
+  console.log(getResultOwner(index, result.id)?.key, result.places);
+  for (const upstream of walkResultDependencies(index, result.id)) {
+    console.log(upstream.id);
+  }
 }
-
-const fit = selectResult(index, "stage.outputs.fit", "universes.baseline");
-if (fit) console.log(getResultOwner(index, fit.id)?.key);
-
-const comparison = selectResult(index, "outputs.comparison", "universes.alternate");
-if (comparison) console.log([...walkResultDependencies(index, comparison.id)]);
 ```
 
-In the upstream `sub-analysis` fixture, `stage` declares the fit output and
-holds the bytes and provenance for `stage.fit#baseline`. The root universe
-`baseline` supplies the selection for `stage.decisions.method`.
-`getResultOwner` therefore returns the root for this varying result.
-Use `result.places[0]` for its paths in the repository.
+In the [sub-analysis example](resolution.md#resolved-data),
+`getResultOwner(index, "stage.fit#baseline")` returns the root analysis because
+it defines the universe. The files are in `stage`, where the output is declared.
+Use `result.places[0]` for their paths.
 
-`ResolvedAnalysisIndex` provides four readonly maps:
+`ResolvedAnalysisIndex` provides four read-only maps.
 
 | Map | Lookup |
 | --- | --- |
@@ -86,17 +73,18 @@ Use `result.places[0]` for its paths in the repository.
 | `resultById` | Result ID to result |
 | `resultsByOutput` | Output ref to all its planned results, in report order |
 
-`IndexedElement` is discriminated by its `ElementCollection`: `inputs`,
-`outputs`, `switches`, `decisions`, `prior_insights`, `findings`, or `universes`.
+Use the `collection` field of an `IndexedElement` to narrow its type. The
+`ElementCollection` values are `inputs`, `outputs`, `switches`, `decisions`,
+`prior_insights`, `findings` and `universes`.
 
 | Helper | Behavior |
 | --- | --- |
 | `getDeclaredAnalysis(index, analysisKey, declarationId)` | Follow one local declaration, including an alias back to the root |
-| `walkAnalyses(index, startKey = "")` | Depth-first declaration walk; each analysis appears once, so cycles terminate |
+| `walkAnalyses(index, startKey = "")` | Walk declarations depth first, visiting each analysis once |
 | `getResultOwner(index, resultId)` | Find the universe’s analysis for a varying result, or the output’s analysis for a single result |
-| `getResult(index, outputRef, universeRef?)` | Exact output/universe lookup; omitting the universe requests only a result built once |
+| `getResult(index, outputRef, universeRef?)` | Look up the exact output and universe. Omit the universe for a result built once |
 | `selectResult(index, outputRef, universeRef)` | For a known universe, select the exact result or fall back to that output's result built once |
-| `getSelectedOption(index, universeRef, decisionRef)` | Find the option in the universe's effective selection; absence remains `undefined` |
+| `getSelectedOption(index, universeRef, decisionRef)` | Find the selected option or return `undefined` |
 | `walkResultDependencies(index, resultId)` | Depth-first walk of upstream results in input order, excluding the starting result and yielding each dependency once |
 | `traceResultProvenance(index, resultId)` | Decisions with selected options and terminal inputs, retaining effective universes and every dependency route |
 | `getEvidenceBindings(index, insightRef, evidenceIndex, universeRef?)` | Artifact evaluations, optionally filtered by evaluation universe while preserving explicit pins |
@@ -104,18 +92,19 @@ Use `result.places[0]` for its paths in the repository.
 | `getEvidenceOutput(index, insightRef, evidenceIndex)` | Follow the item's authored address through its owner's declarations to a concrete output, even when it has no planned result |
 | `getCitedResults(index, insightRef, evidenceIndex)` | Return the item's cited results in citation order, including results from different universes |
 
+### Traversal and evidence
+
 Analysis traversal retains the original `declares` maps, including repeated
 aliases. Dependency traversal follows explicit result IDs through pins and
-terminates on cycles. It uses depth-first input order; the report's `results`
+terminates on cycles. It uses depth-first input order. The report's `results`
 array retains its dependency-first order.
 
 There is no implicit universe choice or inferred default option. A missing
 result does not establish that an output is inactive. `getCitedResults` returns
-all effective citations together for compatibility. `getEvidenceBindings` selects
-bindings by evaluation universe.
+all effective citations. `getEvidenceBindings` selects bindings by evaluation universe.
 Explicitly pinned evidence and universe-independent bindings remain applicable
 regardless of the requested universe. It returns `undefined` for older reports
-without bindings or for DOI evidence; an empty array means no evaluation matched.
+without bindings or for DOI evidence. An empty array means no evaluation matched.
 
 Each binding has an optional `universe` (evaluation context), `output` (canonical
 concrete target), `target_universe` (effective context after pins), and `result`
@@ -124,17 +113,20 @@ A target without a result is still useful for navigation. `cites` is the ordered
 unique list of result IDs from the bindings.
 
 `getEvidenceOutput` follows local output names and declaration chains in the
-insight's declaring analysis, including aliases back to the root. Its purpose is
-output identity: a `#universe` pin does not change that identity. It does not
-select switch cases; use bindings for those. Unknown or malformed addresses
+insight's declaring analysis, including aliases back to the root. A `#universe` pin leaves
+the output identity unchanged. It does not
+select switch cases. Use bindings for those. Unknown or malformed addresses
 return `undefined`.
 
-`traceResultProvenance` includes the seed's decisions, then follows effective
+### Provenance
+
+`traceResultProvenance` returns a `ResultProvenance` with `decisions` and `inputs`
+arrays. It includes the selected result’s decisions, then follows effective
 result inputs in depth-first order. Each decision occurrence includes its result,
 decision, effective universe and selected option (when present). Each terminal
 input occurrence includes its result and input. Both retain `route`, the ordered
-`{ result, source }` edges from the seed. Shared dependencies occur once per route;
-two pins never collapse into one decision. Cycles terminate by excluding results
+`{ result, source }` edges from the selected result. Shared dependencies occur once per route.
+Two pins never collapse into one decision. Cycles terminate by excluding results
 already on the current route. Consumers can group occurrences for display after
 tracing, without losing route or universe information.
 
@@ -145,38 +137,38 @@ Older reports without authored references retain output-decision tracing.
 
 ### Authored dependencies
 
-New reports also expose `Output.inputs` and `Analysis.switches`, including
-unplanned branches. They are optional for compatibility with older reports;
-new resolvers always emit them. An `AuthoredReference` contains `entry` (the
+The SDK emits `Output.inputs` and `Analysis.switches`, including branches that
+produce no results. Older reports may omit these fields. An `AuthoredReference` contains `entry` (the
 address as written), `target` (canonical input/output/switch ref), and optional
 `universe` (the resolved pin). A `Switch` contains its canonical `ref`, `decision`
 ref and all `cases`, keyed by option ID. Switch refs use the `switches` collection
-and are indexed by `elementByRef`; switches are never concrete outputs or results.
+and are indexed by `elementByRef`. Switches are never concrete outputs or results.
 Use these edges for authored graphs and `Result.inputs` for effective execution
 provenance. A dependency's presence in the authored graph does not imply a result
 is planned or active in any particular universe.
 
+### Index errors
+
 These helpers expect a semantically valid resolved report. Unknown lookups
-return `undefined` or an empty traversal/list; dangling references are skipped.
+return `undefined` or an empty collection. Traversals skip dangling references.
 Indexing rejects duplicate analysis keys, element refs, and result IDs with
 `ReportIndexError`. Its `code` is `DUPLICATE_ANALYSIS_KEY`,
 `DUPLICATE_ELEMENT_REF`, or `DUPLICATE_RESULT_ID`, and `key` identifies the
-duplicate. `ReportIndexErrorCode` describes these codes. The index and selections
-are derived data; the serialized Python
-report is unchanged. Treat the report and index as readonly after indexing.
+duplicate. `ReportIndexErrorCode` describes these codes.
 
 ## JSON conventions
 
-- Fields use Python's snake_case spelling.
-- Optional fields are omitted rather than set to `null` or `undefined`.
+- Field names use `snake_case`.
+- Omit absent optional fields. Explicit `null` and `undefined` are invalid for these fields.
 - Required arrays and maps remain present when empty.
 - Unknown fields are retained for additive compatibility. Their values must be
-  JSON data; `null` is allowed in unknown fields.
-- Numbers must be finite. Cyclic objects and non-JSON values are rejected.
+  JSON data. `null` is allowed in unknown fields.
+- Numbers must be finite. Integers outside JavaScript’s safe integer range may lose precision.
+- Decoders reject cyclic objects and non-JSON values.
 - Types expose readonly fields, arrays, and maps. Decoding does not freeze or
   clone objects.
 
-The version constants exported here identify the report format:
+The version constants exported here identify the report format.
 
 | Constant | Value |
 | --- | --- |
@@ -184,21 +176,17 @@ The version constants exported here identify the report format:
 | `VALIDATION_REPORT_SCHEMA_VERSION` | `astra-tools.validation-report.v1` |
 | `STATUS_REPORT_SCHEMA_VERSION` | `astra-tools.status-report.v1` |
 
-These are independent of an analysis's authored `spec_version`. The resolved
-analysis holds a flat analysis graph and planned results across universes.
-`Evidence.artifact` retains the authored address in its declaring analysis's
-scope, including pins; `Evidence.cites` identifies effective
-planned results. Status keeps result state separate from byte availability.
+These versions are independent of the SDK version and the analysis’s `spec_version`.
 
 ## Exports
 
-The generated model names match Python:
+The generated model names match the Python SDK.
 
 | Group | Types |
 | --- | --- |
 | Reports | `ResolvedAnalysis`, `ValidationReport`, `StatusReport`, `Report` (their union) |
-| Analysis and results | `Analysis`, `Commit`, `Input`, `Output`, `Decision`, `Option`, `Universe`, `Result`, `Source`, `Place`, `Resources` |
-| Claims and evidence | `Insight`, `Evidence`, `TextQuoteSelector`, `FragmentSelector` |
+| Analysis and results | `Analysis`, `Commit`, `Input`, `Output`, `Decision`, `Option`, `Universe`, `Switch`, `AuthoredReference`, `Result`, `Source`, `Place`, `Resources` |
+| Claims and evidence | `Insight`, `Evidence`, `EvidenceBinding`, `TextQuoteSelector`, `FragmentSelector` |
 | Diagnostics and status | `Diagnostic`, `Location`, `Status`, `Bytes`, `EvidenceStatus` |
 | Provenance | `ProvenanceRecord`, `Generation`, `RecordedInput`, `Environment`, `Runner` |
 
@@ -207,47 +195,5 @@ The generated model names match Python:
 Pointers, with `""` for the root. Codes are `INVALID_JSON`,
 `UNSUPPORTED_SCHEMA_VERSION`, or `SCHEMA_<KEYWORD>` for a JSON Schema failure,
 such as `SCHEMA_REQUIRED` or `SCHEMA_TYPE`. Missing-field paths include the
-missing property. Messages are descriptive; use the code and path in programs.
+missing property. Messages are descriptive. Use the code and path in programs.
 `ReportValidationIssueCode` describes these codes.
-
-## Pinned upstream contract
-
-The SDK generates its report types and schema from `upstream/astra-tools` at
-`v0.3.0rc5`. Tests compare against the golden reports from that checkout and the
-analysis cases in `astra-spec v0.1.0rc3`.
-
-Clone with `git clone --recurse-submodules`, or initialize an existing checkout:
-
-```bash
-git submodule update --init upstream/astra-tools
-```
-
-Generation and checking use Node and Git. Once the submodule is initialized,
-they work offline and require no Python:
-
-```bash
-npm run reports:generate
-npm run reports:check
-```
-
-To update the contract, fetch astra-tools, select the intended commit in the
-submodule, regenerate the TypeScript, and commit both the submodule pointer and
-generated files together:
-
-```bash
-git -C upstream/astra-tools fetch origin
-git -C upstream/astra-tools checkout --detach <commit>
-npm run reports:generate
-git add upstream/astra-tools src/reports/types.ts src/reports/schema.ts
-```
-
-The generator rejects uncommitted changes to its schema and fixture inputs and
-schema features it does not support. CI initializes the pinned submodule, checks
-generated output, decodes all six reports, and verifies the built npm package's
-runtime imports and TypeScript declarations. Advancing the upstream repository
-does not change the pin automatically.
-
-The npm package contains the built SDK and embedded schema data. Its users need
-neither the submodule nor Python. Node repository workflows require Git; report
-decoders and selectors need no Git executable. The submodules are used only to
-develop, test, and build the SDK.

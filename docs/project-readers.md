@@ -1,6 +1,14 @@
 # Repository sources
 
-The host-neutral engine takes an `AnalysisSource`:
+The [Node functions](api.md#node-workflows) use `NodeSourceProvider` to read
+files and Git history. Applications such as browser editors and Jupyter
+extensions can supply a provider backed by their own repository service.
+
+## Analysis source
+
+The [host-neutral functions](api.md#host-neutral-workflows) accept an
+`AnalysisSource`. The source interfaces are exported from `@astra-spec/sdk`
+and `@astra-spec/sdk/resolver`.
 
 ```ts
 interface AnalysisSource {
@@ -10,44 +18,60 @@ interface AnalysisSource {
 }
 ```
 
-`folder` is the requested directory relative to the tree root. Workflows read
-`astra.yaml` at that root, including when invoked from a sub-analysis. Paths use POSIX separators.
-A `Tree` represents a working tree or commit
-snapshot and supplies binary reads, exact entry kinds, tracked paths, the
-repository and commit it reads, and stand-in content through `follow`. It distinguishes
-files, folders, symlinks and Git links. Regular source reads never follow symlinks.
+`folder` is the requested directory relative to the tree root. Paths use POSIX
+separators. The SDK reads the root `astra.yaml` even when the request starts
+in a sub-analysis.
 
-`SourceProvider` supplies declaration resolution, historical trees, remote commits
-and offline behavior. `Repository` supplies HEAD/commit queries, ancestry,
-default remote, an optional shallow-clone edge, and tracked paths. `FollowedFile`
-supports content reads and an optional streaming digest; `Tree` can also supply streaming digests.
+| Interface | Responsibilities |
+| --- | --- |
+| `SourceProvider` | Open working trees and commits, resolve declarations and control offline access |
+| `Tree` | Read files in a working tree or commit, inspect entries and tracking, and follow recognised stand-ins |
+| `Repository` | Query HEAD, commits, ancestry, the default remote, shallow history boundaries and tracked paths |
+| `Entry` | Identify a file, folder, symlink or Git link by `EntryKind` |
+| `FollowedFile` | Read the content behind a stand-in |
+| `Digest` | Give a content hash and size |
 
-Browser and Jupyter hosts can implement these interfaces using their repository
-service. A filesystem-only Contents API cannot provide commit, tracking and
-submodule facts by itself. The engine applies ASTRA semantics in TypeScript;
-the provider supplies bytes and Git facts.
+A provider resolves a `Declaration` to a `DeclarationSource`. Its
+`DeclarationOutcome` is `reached`, `outside`, `missing`, `absent` or
+`unreachable`. A filesystem-only service also needs Git metadata to determine
+commit ancestry, file tracking and submodule boundaries.
 
-For Node, use the built-in provider:
+Ordinary source reads never follow symlinks. Implement `Tree.follow` for
+recognised large-file stand-ins. Both `Tree` and `FollowedFile` can supply
+streaming digests and optional `chunks` methods. Without `chunks`, the SDK
+falls back to a whole-file read.
+
+## Node provider
+
+Use the built-in provider directly to pass a working tree to host-neutral code.
 
 ```ts
 import { NodeSourceProvider } from "@astra-spec/sdk/node";
 import { resolve } from "@astra-spec/sdk/resolver";
 
 const provider = new NodeSourceProvider({ offline: true });
-const source = await provider.worktree("/path/to/analysis");
+const source = await provider.worktree();
 const analysis = await resolve(source);
+console.log(analysis.results);
 ```
 
-The Node provider uses Git directly, reads commit objects without checking them
-out, and fetches declared remote roots into the cache. Local declarations stay
-inside one repository. A declaration with a commit must reach a repository root.
-A clone made a few commits deep (`git clone --depth 1`, as CI checkouts and
-hosted builds make) lacks earlier commits: the provider reads a commit it lacks,
-and the history needed to check that it is an ancestor, from the clone's default
-remote into the cache, unless offline. The clone itself is left unchanged.
-The provider recognizes Git LFS and git-annex stand-ins at the declared file path.
-It reads bounded prefixes to identify pointers and streams file content for hashing.
+The Node provider recognises Git LFS and git-annex stand-ins at the declared
+file path. It reads bounded prefixes to identify pointers and streams files
+for hashing. A source caches directory and object lookups during an operation.
+Open a fresh source after structural changes to the working tree.
 
-Source instances cache directory/object lookups for one operation. Open a fresh
-source to observe structural file changes; a provider is not an atomic filesystem
-snapshot.
+## Git history and cache
+
+Local declarations stay within one repository. A declaration with a commit
+must reach a repository root. The provider reads Git objects without checking
+out the commit. It uses the user's Git authentication settings with interactive
+password prompts disabled.
+
+For remote declarations the provider fetches commits into a cache. In a
+shallow clone, it can also fetch a missing commit and the history needed to
+check its ancestry from the default remote. The local clone stays unchanged.
+Use [`offline`](api.md#options) to restrict reads to local and cached objects.
+
+The cache supports both SHA-1 and SHA-256 repositories. An existing cache with
+the wrong Git object format raises `CacheError`. Choose a fresh directory
+with `cacheDir` or `ASTRA_CACHE_DIR`.
