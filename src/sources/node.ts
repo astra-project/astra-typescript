@@ -518,37 +518,29 @@ export class NodeSourceProvider implements SourceProvider {
     if (path === undefined) return { outcome: "outside" };
     if (declaration.commit !== undefined) {
       if (path !== "") return { outcome: "missing", folder: path };
-      let repository = reader.repo;
+      const repository = reader.repo;
       if (!repository) return { outcome: "absent", folder: path };
-      if (reader.commit?.repository !== undefined) {
-        const remote = await this.remote(
-          reader.commit.repository,
-          declaration.commit,
-        );
-        if (!remote)
-          return {
-            outcome: "unreachable",
-            folder: path,
-            url: reader.commit.repository,
-            unreachable: [reader.commit.repository, declaration.commit],
-          };
-        repository = remote;
-      } else {
-        // A shallow clone lacks earlier commits: read them from its remote.
-        const found = await this.remote(
-          undefined,
-          declaration.commit,
-          repository,
-        );
-        if (!found) return { outcome: "absent", folder: path };
-        repository = found;
-      }
-      const tree = await this.atCommit(
-        repository,
+      // A shallow clone lacks earlier commits: read them from its remote.
+      const url = reader.commit?.repository;
+      const found = await this.remote(
+        url,
         declaration.commit,
-        reader.commit?.repository,
+        url === undefined ? repository : undefined,
       );
-      return this.located(tree, path, reader.commit?.repository);
+      if (!found)
+        return url === undefined
+          ? { outcome: "absent", folder: path }
+          : {
+              outcome: "unreachable",
+              folder: path,
+              url,
+              unreachable: [url, declaration.commit],
+            };
+      return this.located(
+        await this.atCommit(found, declaration.commit, url),
+        path,
+        url,
+      );
     }
     const parts = path ? path.split("/") : [];
     for (let i = 1; i <= parts.length; i++) {

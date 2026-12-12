@@ -158,20 +158,14 @@ export class GitRepository implements Repository {
       : resolve(this.top, url);
   }
   async shallow(): Promise<readonly string[]> {
-    const result = await git([
-      "-C",
-      this.top,
-      "rev-parse",
-      "--git-path",
-      "shallow",
-    ]);
+    const args = ["-C", this.top, "rev-parse", "--git-path", "shallow"];
+    const result = await git(args);
     if (result.code) return [];
-    try {
-      const file = resolve(this.top, result.stdout.toString("utf8").trim());
-      return (await readFile(file, "ascii")).split("\n").filter(Boolean);
-    } catch {
-      return [];
-    }
+    const file = resolve(this.top, result.stdout.toString().trim());
+    return readFile(file, "ascii").then(
+      (text) => text.split("\n").filter(Boolean),
+      () => [],
+    );
   }
   async fetch(commit: string): Promise<boolean> {
     await git([

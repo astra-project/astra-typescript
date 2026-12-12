@@ -19,8 +19,8 @@ files, folders, symlinks and Git links. Regular source reads never follow symlin
 
 `SourceProvider` supplies declaration resolution, historical trees, remote commits
 and offline behavior. `Repository` supplies HEAD/commit queries, ancestry,
-default remote, an optional shallow-clone edge, and tracked paths. `FollowedFile` supports content reads and an
-optional streaming digest; `Tree` can also supply streaming digests.
+default remote, an optional shallow-clone edge, and tracked paths. `FollowedFile`
+supports content reads and an optional streaming digest; `Tree` can also supply streaming digests.
 
 Browser and Jupyter hosts can implement these interfaces using their repository
 service. A filesystem-only Contents API cannot provide commit, tracking and

@@ -413,9 +413,7 @@ outputs:
     return clone;
   }
   const isShallow = (clone: string) =>
-    execFileSync("git", ["-C", clone, "rev-parse", "--is-shallow-repository"], {
-      encoding: "utf8",
-    }).trim();
+    git("-C", clone, "rev-parse", "--is-shallow-repository");
 
   it("reads an earlier commit it lacks from its remote, through the cache", async () => {
     const commit = await setup();
@@ -441,21 +439,8 @@ outputs:
 
     // A commit made in the clone, which its remote lacks, still descends.
     await writeFile(join(clone, "notes.txt"), "local\n");
-    execFileSync("git", ["-C", clone, "add", "notes.txt"]);
-    execFileSync("git", [
-      "-c",
-      "user.name=Runtime tests",
-      "-c",
-      "user.email=runtime@astra.invalid",
-      "-c",
-      "commit.gpgsign=false",
-      "-C",
-      clone,
-      "commit",
-      "--quiet",
-      "--message",
-      "unpushed",
-    ]);
+    git("-C", clone, "add", "notes.txt");
+    git("-C", clone, "commit", "--quiet", "--message", "unpushed");
     expect((await validate(clone, options)).diagnostics).toEqual([]);
   });
 
@@ -540,21 +525,13 @@ it("does not read filtered content or buffer files while enumerating handles", a
   await writeFile(join(root, "results/result.txt"), RESULT);
   const source = await new NodeSourceProvider().worktree(root);
   const reads = vi.spyOn(source.reader, "read");
-  for await (const _ of resourcesFromSource(source, { filter: () => false })) {
-  }
-  expect(
-    reads.mock.calls.filter(([path]) => path === "results/result.txt"),
-  ).toEqual([]);
+  for await (const _ of resourcesFromSource(source, { filter: () => false })) {}
+  expect(reads.mock.calls.filter(([path]) => path === "results/result.txt")).toEqual([]);
   reads.mockClear();
   const resources = [];
-  for await (const resource of resourcesFromSource(source))
-    resources.push(resource);
+  for await (const resource of resourcesFromSource(source)) resources.push(resource);
   expect(resources).toHaveLength(1);
-  expect(
-    reads.mock.calls
-      .filter(([path]) => path === "results/result.txt")
-      .every(([, limit]) => limit !== undefined),
-  ).toBe(true);
+  expect(reads.mock.calls.filter(([path]) => path === "results/result.txt").every(([, limit]) => limit !== undefined)).toBe(true);
   // Older custom source providers remain usable without a streaming implementation.
   source.reader.chunks = undefined;
   const chunks = [];
@@ -572,14 +549,9 @@ it("refreshes stand-ins when a lazy handle is consumed after worktree changes", 
   for await (const resource of resultResources(root)) handles.push(resource);
   const resource = handles[0]!;
   const digest = await digestBytes(encode(RESULT));
-  await writeFile(
-    path,
-    `version https://git-lfs.github.com/spec/v1\noid ${digest.content_hash}\nsize ${digest.size}\n`,
-  );
+  await writeFile(path, `version https://git-lfs.github.com/spec/v1\noid ${digest.content_hash}\nsize ${digest.size}\n`);
   expect(await readResult(root, "result")).toBeUndefined();
-  await expect(resource.read()).rejects.toThrow(
-    "Result content is no longer available",
-  );
+  await expect(resource.read()).rejects.toThrow("Result content is no longer available");
   await expect(async () => {
     for await (const _ of resource.chunks()) {
     }

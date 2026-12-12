@@ -134,9 +134,11 @@ async function descends(
   descendant: string,
 ): Promise<boolean> {
   if (await repository.isAncestor(ancestor, descendant)) return true;
-  for (const edge of (await repository.shallow?.()) ?? []) {
+  const edges = (await repository.shallow?.()) ?? [];
+  const url = edges.length ? await repository.remoteUrl() : undefined;
+  for (const edge of edges) {
     if (!(await repository.isAncestor(edge, descendant))) continue;
-    const remote = await provider.remote(await repository.remoteUrl(), edge);
+    const remote = await provider.remote(url, edge);
     if (remote && (await remote.isAncestor(ancestor, edge))) return true;
   }
   return false;
