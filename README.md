@@ -1,5 +1,9 @@
 # <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/astra-project/astra-spec/main/docs/assets/brand/astra-compact-dark.svg"><img src="https://raw.githubusercontent.com/astra-project/astra-spec/main/docs/assets/brand/astra-compact.svg" width="28" height="28" alt=""></picture> ASTRA TypeScript SDK
 
+[![CI](https://github.com/astra-project/astra-typescript/actions/workflows/ci.yml/badge.svg)](https://github.com/astra-project/astra-typescript/actions/workflows/ci.yml)
+[![Node.js 20+](https://img.shields.io/badge/Node.js-20+-417E38.svg)](https://nodejs.org/en/download)
+[![License](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](https://github.com/astra-project/astra-typescript/blob/main/LICENSE)
+
 **Which results should your app display for each analysis choice?** Use `@astra-spec/sdk` to read an [ASTRA](https://github.com/astra-project/astra-spec) analysis, locate results and check their provenance in Node.js without installing Python.
 
 [ASTRA 0.1 guide](https://github.com/astra-project/astra-spec/blob/main/docs/getting-started.md) · [TypeScript API](https://github.com/astra-project/astra-typescript/blob/main/docs/api.md) · [Report reference](https://github.com/astra-project/astra-typescript/blob/main/docs/reports.md)
@@ -45,5 +49,3 @@ In an analysis with recorded results, use `status()` from the same module to che
 - [Supply a repository reader](https://github.com/astra-project/astra-typescript/blob/main/docs/project-readers.md) to use the SDK in a browser.
 
 If you find the SDK useful, [star astra-spec](https://github.com/astra-project/astra-spec) to help other researchers find ASTRA.
-
-[BSD 3-Clause](https://github.com/astra-project/astra-typescript/blob/main/LICENSE)
