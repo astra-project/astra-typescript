@@ -1,76 +1,51 @@
-# ASTRA TypeScript SDK
+# <picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/astra-project/astra-spec/main/docs/assets/brand/astra-compact-dark.svg"><img src="https://raw.githubusercontent.com/astra-project/astra-spec/main/docs/assets/brand/astra-compact.svg" width="28" height="28" alt=""></picture> ASTRA TypeScript SDK
 
-`@astra-spec/sdk` validates [ASTRA 0.1](https://astra-spec.org/) analyses,
-resolves results across universes and checks provenance records. It uses Git
-directly and requires no Python installation.
+[![CI](https://github.com/astra-project/astra-typescript/actions/workflows/ci.yml/badge.svg)](https://github.com/astra-project/astra-typescript/actions/workflows/ci.yml)
+[![Node.js 20+](https://img.shields.io/badge/Node.js-20+-417E38.svg)](https://nodejs.org/en/download)
+[![License](https://img.shields.io/badge/license-BSD--3--Clause-blue.svg)](https://github.com/astra-project/astra-typescript/blob/main/LICENSE)
 
-## Use the SDK
+**Which results should your app display for each analysis choice?** Use `@astra-spec/sdk` to read an [ASTRA](https://github.com/astra-project/astra-spec) analysis, locate results and check their provenance in Node.js without installing Python.
 
-For a local analysis, use Node.js 20 or later and Git.
+[ASTRA 0.1 guide](https://github.com/astra-project/astra-spec/blob/main/docs/getting-started.md) · [TypeScript API](https://github.com/astra-project/astra-typescript/blob/main/docs/api.md) · [Report reference](https://github.com/astra-project/astra-typescript/blob/main/docs/reports.md)
+
+## Quick start
+
+Use Node.js 20+, npm, Git and curl. In a new, empty directory, install the SDK and download the [Iris analysis](https://github.com/astra-project/astra-spec/blob/main/examples/iris/astra.yaml).
 
 ```bash
+git init
 npm install --save-exact @astra-spec/sdk@0.2.0-rc3
+curl -fsSLo astra.yaml https://raw.githubusercontent.com/astra-project/astra-spec/v0.1.0rc3/examples/iris/astra.yaml
 ```
 
-Save this as `check.mjs` and run `node check.mjs` in the analysis repository.
+## Locate the accuracy files
+
+The Iris analysis compares a random forest with a support vector machine. Each set of choices is called a **universe**. Save this as `inspect.mjs` next to `astra.yaml` to see where each universe would store its accuracy score.
 
 ```js
-import { validate } from "@astra-spec/sdk/node";
+import { resolve } from "@astra-spec/sdk/node";
 
-const report = await validate();
-for (const diagnostic of report.diagnostics) {
-  console.log(diagnostic.code, diagnostic.message);
+const { results } = await resolve();
+for (const result of results) {
+  if (result.id.startsWith("accuracy#")) {
+    console.log(result.id, result.places[0].file_path);
+  }
 }
-console.log(report.valid ? "Valid analysis" : "Invalid analysis");
 ```
 
-The [SDK reference](docs/index.md) covers the [Node API](docs/api.md),
-[validation](docs/validation.md), [resolution and status](docs/resolution.md),
-[report decoders and selectors](docs/reports.md) and
-[custom repository sources](docs/project-readers.md).
+Run `node inspect.mjs`. The SDK validates the analysis and prints both paths without running the training commands.
 
-## Development and conformance
-
-```bash
-git clone --recurse-submodules https://github.com/astra-project/astra-typescript.git
-cd astra-typescript
-npm ci
-npm run reports:check
-npm run spec:check
-npm run typecheck
-npm test
-npm run test:reports:package
-npm pack
+```text
+accuracy#baseline results/baseline/accuracy.json
+accuracy#svm_focused results/svm_focused/accuracy.json
 ```
 
-For an existing checkout, initialize both pinned sources with
-`git submodule update --init`. The npm package ships the generated
-schema data and excludes both upstream repositories.
+In an analysis with recorded results, use `status()` from the same module to check which results need updating.
 
-The SDK generates its report types and JSON Schema from `upstream/astra-tools`
-and its ASTRA schemas and rules from `upstream/astra-spec`. To change a pin,
-check out the intended commit in that submodule and run `npm run reports:generate`
-or `npm run spec:generate`, respectively. Commit the updated submodule pointer
-and generated files together. Both generators work offline with initialized
-submodules.
+## Next steps
 
-Normal tests run without Python. The full spec analysis suite, document fixtures,
-portable report goldens, Git/source tests, and status transitions run in Node.
-The separate conformance check uses the Python dependencies pinned in
-`upstream/astra-tools/uv.lock`.
+- [Show validation errors](https://github.com/astra-project/astra-typescript/blob/main/docs/validation.md) with their locations in `astra.yaml`.
+- [Read result files](https://github.com/astra-project/astra-typescript/blob/main/docs/resolution.md#resource-reads) or [decode reports](https://github.com/astra-project/astra-typescript/blob/main/docs/reports.md) from the Python SDK and CLI.
+- [Supply a repository reader](https://github.com/astra-project/astra-typescript/blob/main/docs/project-readers.md) to use the SDK in a browser.
 
-```bash
-uv sync --frozen --project upstream/astra-tools
-ASTRA_PYTHON="$PWD/upstream/astra-tools/.venv/bin/python" npm run test:conformance
-```
-
-It compares validation diagnostics and resolved/status data against Python on the
-same temporary repositories. Human diagnostic wording and diagnostic ordering
-are normalized. Semantically ordered arrays and report contents are retained.
-It also reuses the pinned Python resolution, switch, and status scenarios,
-comparing their public reports with the built TypeScript SDK. Those scenarios
-read fixtures from the pinned spec submodule rather than a downloaded archive.
-
-To test the package in another project, install the tarball produced by `npm pack`.
-
-BSD-3-Clause. See [LICENSE](LICENSE).
+If you find the SDK useful, [star astra-spec](https://github.com/astra-project/astra-spec) to help other researchers find ASTRA.
