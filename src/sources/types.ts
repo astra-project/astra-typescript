@@ -65,8 +65,8 @@ export interface SourceProvider {
   atCommit(repository: Repository, commit: string, url?: string): Promise<Tree>;
   /**
    * A repository that holds `commit`: `local` if it has it, else the cache of
-   * `url`, or of `local`'s own remote when `url` is undefined, fetching the
-   * commit unless offline.
+   * `url`, or of `local`'s own remote when `url` is undefined and `local` is
+   * a shallow clone, fetching the commit unless offline.
    */
   remote(
     url: string | undefined,

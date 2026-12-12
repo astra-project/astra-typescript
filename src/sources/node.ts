@@ -439,7 +439,9 @@ export class NodeSourceProvider implements SourceProvider {
     local?: Repository,
   ): Promise<Repository | undefined> {
     if (local && (await local.hasCommit(commit))) return local;
-    url ??= await local?.remoteUrl();
+    // A shallow clone lacks earlier commits: its remote may have them.
+    if (url === undefined && (await local?.shallow?.())?.length)
+      url = await local!.remoteUrl();
     if (url === undefined) return undefined;
     const key = JSON.stringify([url, commit]);
     let kept = this.got.get(key);

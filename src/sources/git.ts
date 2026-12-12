@@ -6,6 +6,24 @@ import { isAbsolute, resolve } from "node:path";
 import type { Digest, Repository } from "./types.js";
 import { GitError } from "./errors.js";
 
+/**
+ * Git's environment: never prompt, not even through ssh (unless the user
+ * chose their own ssh command), and fetch lazily only when asked.
+ */
+function gitEnv(lazy: boolean): NodeJS.ProcessEnv {
+  const ssh =
+    process.env.GIT_SSH_COMMAND === undefined &&
+    process.env.GIT_SSH === undefined
+      ? { GIT_SSH_COMMAND: "ssh -o BatchMode=yes" }
+      : {};
+  return {
+    ...process.env,
+    GIT_TERMINAL_PROMPT: "0",
+    ...ssh,
+    ...(!lazy ? { GIT_NO_LAZY_FETCH: "1" } : {}),
+  };
+}
+
 export interface GitResult {
   readonly code: number;
   readonly stdout: Buffer;
@@ -17,13 +35,8 @@ export function git(
   lazy = false,
 ): Promise<GitResult> {
   return new Promise((resolve, reject) => {
-    const env = {
-      ...process.env,
-      GIT_TERMINAL_PROMPT: "0",
-      ...(!lazy ? { GIT_NO_LAZY_FETCH: "1" } : {}),
-    };
     const child = spawn("git", [...args], {
-      env,
+      env: gitEnv(lazy),
       stdio: ["pipe", "pipe", "pipe"],
     });
     const out: Buffer[] = [],
@@ -192,11 +205,7 @@ export function readBlob(
 ): Promise<Uint8Array | undefined> {
   return new Promise((resolve, reject) => {
     const child = spawn("git", ["-C", repo.top, "cat-file", "blob", oid], {
-      env: {
-        ...process.env,
-        GIT_TERMINAL_PROMPT: "0",
-        ...(!lazy ? { GIT_NO_LAZY_FETCH: "1" } : {}),
-      },
+      env: gitEnv(lazy),
       stdio: ["ignore", "pipe", "ignore"],
     });
     const chunks: Buffer[] = [];
@@ -233,11 +242,7 @@ export function digestBlob(
 ): Promise<Digest | undefined> {
   return new Promise((resolve, reject) => {
     const child = spawn("git", ["-C", repo.top, "cat-file", "blob", oid], {
-      env: {
-        ...process.env,
-        GIT_TERMINAL_PROMPT: "0",
-        ...(!lazy ? { GIT_NO_LAZY_FETCH: "1" } : {}),
-      },
+      env: gitEnv(lazy),
       stdio: ["ignore", "pipe", "ignore"],
     });
     const hash = createHash("sha256");
@@ -266,11 +271,7 @@ export async function* streamBlob(
   lazy = false,
 ): AsyncGenerator<Uint8Array> {
   const child = spawn("git", ["-C", repo.top, "cat-file", "blob", oid], {
-    env: {
-      ...process.env,
-      GIT_TERMINAL_PROMPT: "0",
-      ...(!lazy ? { GIT_NO_LAZY_FETCH: "1" } : {}),
-    },
+    env: gitEnv(lazy),
     stdio: ["ignore", "pipe", "ignore"],
   });
   // Resolve errors as values so an early process error cannot become an unhandled rejection.

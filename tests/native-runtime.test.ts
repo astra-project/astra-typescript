@@ -1,5 +1,6 @@
 /** End-to-end native status and resource reads, with real Git records and no recipe execution. */
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -380,7 +381,10 @@ outputs:
 
 describe("a clone made one commit deep", () => {
   /** Make history in `root`, and clone it as CI checkouts and hosted builds do. */
-  async function shallow(declared: string): Promise<string> {
+  async function shallow(
+    declared: string,
+    depth = ["--depth=1"],
+  ): Promise<string> {
     await mkdir(join(root, "driver"), { recursive: true });
     await writeFile(
       join(root, "astra.yaml"),
@@ -405,7 +409,7 @@ outputs:
     execFileSync("git", [
       "clone",
       "--quiet",
-      "--depth=1",
+      ...depth,
       "--no-local",
       pathToFileURL(root).href,
       clone,
@@ -452,6 +456,15 @@ outputs:
       offline: true,
     });
     expect(report.diagnostics.map((d) => d.code)).toEqual(["COMMIT_NOT_FOUND"]);
+  });
+
+  it("leaves a full clone's missing commit to the clone, without the cache", async () => {
+    await setup();
+    const clone = await shallow("0".repeat(40), []);
+    const cacheDir = join(root, "cache");
+    const report = await validate(clone, { cacheDir });
+    expect(report.diagnostics.map((d) => d.code)).toEqual(["COMMIT_NOT_FOUND"]);
+    expect(existsSync(join(cacheDir, "remotes"))).toBe(false);
   });
 
   it("still reports a commit of its remote that isn't an ancestor", async () => {
