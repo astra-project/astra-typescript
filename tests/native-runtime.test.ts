@@ -1,5 +1,6 @@
 /** End-to-end native status and resource reads, with real Git records and no recipe execution. */
 import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -10,6 +11,7 @@ import {
   readResult,
   readResults,
   resultResources,
+  validate,
   NodeSourceProvider,
   resolve,
   status,
@@ -374,6 +376,109 @@ outputs:
     expect(contents).toHaveLength(1);
     expect(contents[0]?.result.id).toBe(imported.id);
     expect(text(contents[0]?.bytes)).toBe(RESULT);
+  });
+});
+
+describe("a clone made one commit deep", () => {
+  /** Make history in `root`, and clone it as CI checkouts and hosted builds do. */
+  async function shallow(
+    declared: string,
+    depth = ["--depth=1"],
+  ): Promise<string> {
+    await mkdir(join(root, "driver"), { recursive: true });
+    await writeFile(
+      join(root, "astra.yaml"),
+      `${DOCUMENT}analyses:\n  driver: {path: driver}\n`,
+    );
+    await writeFile(
+      join(root, "driver/astra.yaml"),
+      `spec_version: "0.1.0"
+analyses:
+  old: {path: .., commit: "${declared}"}
+outputs:
+  summary:
+    type: report
+    format: txt
+    inputs: [old.result]
+    recipe: {command: "cat {inputs.old.result} > {output}"}
+`,
+    );
+    git("add", "--all");
+    git("commit", "--quiet", "--message", "driver");
+    const clone = join(root, "clone");
+    execFileSync("git", [
+      "clone",
+      "--quiet",
+      ...depth,
+      "--no-local",
+      pathToFileURL(root).href,
+      clone,
+    ]);
+    return clone;
+  }
+  const isShallow = (clone: string) =>
+    git("-C", clone, "rev-parse", "--is-shallow-repository");
+
+  it("reads an earlier commit it lacks from its remote, through the cache", async () => {
+    const commit = await setup();
+    await record(commit);
+    git("add", "--all");
+    git("commit", "--quiet", "--message", "record");
+    const historical = git("rev-parse", "HEAD");
+    const clone = await shallow(historical);
+    const options = { cacheDir: join(root, "cache") };
+
+    expect((await validate(clone, options)).diagnostics).toEqual([]);
+    const resolved = await resolve(clone, options);
+    expect(resolved).toEqual(await resolve(root, options));
+    const imported = resolved.results.find(
+      (result) => result.commit?.id === historical,
+    )!;
+    expect(text(await readResult(clone, imported.id, options))).toBe(RESULT);
+    // The record names a commit beyond the clone's history too.
+    const report = await status(clone, options);
+    expect(report.statuses.result?.state).toBe("unchanged");
+    expect(report).toEqual(await status(root, options));
+    expect(isShallow(clone)).toBe("true");
+
+    // A commit made in the clone, which its remote lacks, still descends.
+    await writeFile(join(clone, "notes.txt"), "local\n");
+    git("-C", clone, "add", "notes.txt");
+    git("-C", clone, "commit", "--quiet", "--message", "unpushed");
+    expect((await validate(clone, options)).diagnostics).toEqual([]);
+  });
+
+  it("finds no earlier commit offline with an empty cache", async () => {
+    const historical = await setup();
+    const clone = await shallow(historical);
+    const report = await validate(clone, {
+      cacheDir: join(root, "cache"),
+      offline: true,
+    });
+    expect(report.diagnostics.map((d) => d.code)).toEqual(["COMMIT_NOT_FOUND"]);
+  });
+
+  it("leaves a full clone's missing commit to the clone, without the cache", async () => {
+    await setup();
+    const clone = await shallow("0".repeat(40), []);
+    const cacheDir = join(root, "cache");
+    const report = await validate(clone, { cacheDir });
+    expect(report.diagnostics.map((d) => d.code)).toEqual(["COMMIT_NOT_FOUND"]);
+    expect(existsSync(join(cacheDir, "remotes"))).toBe(false);
+  });
+
+  it("still reports a commit of its remote that isn't an ancestor", async () => {
+    await setup();
+    git("switch", "--quiet", "--create", "side");
+    await writeFile(join(root, "data.txt"), "side\n");
+    git("commit", "--quiet", "--all", "--message", "side");
+    const side = git("rev-parse", "HEAD");
+    git("switch", "--quiet", "-");
+    const clone = await shallow(side);
+    const report = await validate(clone, { cacheDir: join(root, "cache") });
+    expect(report.diagnostics.map((d) => d.code)).toEqual([
+      "COMMIT_NOT_ANCESTOR",
+    ]);
   });
 });
 

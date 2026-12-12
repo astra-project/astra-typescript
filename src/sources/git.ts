@@ -1,9 +1,28 @@
 /** Native Git access. No shell interpolation and no interactive authentication. */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { realpath } from "node:fs/promises";
+import { readFile, realpath } from "node:fs/promises";
+import { isAbsolute, resolve } from "node:path";
 import type { Digest, Repository } from "./types.js";
 import { GitError } from "./errors.js";
+
+/**
+ * Git's environment: never prompt, not even through ssh (unless the user
+ * chose their own ssh command), and fetch lazily only when asked.
+ */
+function gitEnv(lazy: boolean): NodeJS.ProcessEnv {
+  const ssh =
+    process.env.GIT_SSH_COMMAND === undefined &&
+    process.env.GIT_SSH === undefined
+      ? { GIT_SSH_COMMAND: "ssh -o BatchMode=yes" }
+      : {};
+  return {
+    ...process.env,
+    GIT_TERMINAL_PROMPT: "0",
+    ...ssh,
+    ...(!lazy ? { GIT_NO_LAZY_FETCH: "1" } : {}),
+  };
+}
 
 export interface GitResult {
   readonly code: number;
@@ -16,13 +35,8 @@ export function git(
   lazy = false,
 ): Promise<GitResult> {
   return new Promise((resolve, reject) => {
-    const env = {
-      ...process.env,
-      GIT_TERMINAL_PROMPT: "0",
-      ...(!lazy ? { GIT_NO_LAZY_FETCH: "1" } : {}),
-    };
     const child = spawn("git", [...args], {
-      env,
+      env: gitEnv(lazy),
       stdio: ["pipe", "pipe", "pipe"],
     });
     const out: Buffer[] = [],
@@ -149,9 +163,22 @@ export class GitRepository implements Repository {
   }
   async remoteUrl(): Promise<string | undefined> {
     const result = await git(["-C", this.top, "ls-remote", "--get-url"]);
-    return result.code === 0
-      ? result.stdout.toString().trim() || undefined
-      : undefined;
+    const url = result.code === 0 ? result.stdout.toString().trim() : "";
+    if (!url) return undefined;
+    // A relative path names a folder from this repository, not from a cache.
+    return /^[^/\\]{2,}:/.test(url) || isAbsolute(url)
+      ? url
+      : resolve(this.top, url);
+  }
+  async shallow(): Promise<readonly string[]> {
+    const args = ["-C", this.top, "rev-parse", "--git-path", "shallow"];
+    const result = await git(args);
+    if (result.code) return [];
+    const file = resolve(this.top, result.stdout.toString().trim());
+    return readFile(file, "ascii").then(
+      (text) => text.split("\n").filter(Boolean),
+      () => [],
+    );
   }
   async fetch(commit: string): Promise<boolean> {
     await git([
@@ -178,11 +205,7 @@ export function readBlob(
 ): Promise<Uint8Array | undefined> {
   return new Promise((resolve, reject) => {
     const child = spawn("git", ["-C", repo.top, "cat-file", "blob", oid], {
-      env: {
-        ...process.env,
-        GIT_TERMINAL_PROMPT: "0",
-        ...(!lazy ? { GIT_NO_LAZY_FETCH: "1" } : {}),
-      },
+      env: gitEnv(lazy),
       stdio: ["ignore", "pipe", "ignore"],
     });
     const chunks: Buffer[] = [];
@@ -219,11 +242,7 @@ export function digestBlob(
 ): Promise<Digest | undefined> {
   return new Promise((resolve, reject) => {
     const child = spawn("git", ["-C", repo.top, "cat-file", "blob", oid], {
-      env: {
-        ...process.env,
-        GIT_TERMINAL_PROMPT: "0",
-        ...(!lazy ? { GIT_NO_LAZY_FETCH: "1" } : {}),
-      },
+      env: gitEnv(lazy),
       stdio: ["ignore", "pipe", "ignore"],
     });
     const hash = createHash("sha256");
@@ -252,11 +271,7 @@ export async function* streamBlob(
   lazy = false,
 ): AsyncGenerator<Uint8Array> {
   const child = spawn("git", ["-C", repo.top, "cat-file", "blob", oid], {
-    env: {
-      ...process.env,
-      GIT_TERMINAL_PROMPT: "0",
-      ...(!lazy ? { GIT_NO_LAZY_FETCH: "1" } : {}),
-    },
+    env: gitEnv(lazy),
     stdio: ["ignore", "pipe", "ignore"],
   });
   // Resolve errors as values so an early process error cannot become an unhandled rejection.

@@ -329,12 +329,11 @@ class Checker {
     let bound = this.bound.get(key);
     if (!bound) {
       bound = (async () => {
-        const historical =
-          member.url === undefined
-            ? (await repository.hasCommit(commit))
-              ? repository
-              : undefined
-            : await this.provider.remote(member.url, commit);
+        const historical = await this.provider.remote(
+          member.url,
+          commit,
+          repository,
+        );
         if (!historical)
           return `the record names the commit \`${commit}\`, which ${member.url === undefined ? "the repository that holds its analysis" : `\`${member.url}\``} hasn't, so what the result was made from can't be compared`;
         const reader = await this.provider.atCommit(
