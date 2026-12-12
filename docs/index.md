@@ -1,31 +1,17 @@
-# ASTRA TypeScript SDK
+# TypeScript SDK
 
-The SDK implements ASTRA 0.1 validation, resolution, and provenance checking in
-TypeScript. The engine follows astra-spec v0.1.0rc3.
+`@astra-spec/sdk` reads ASTRA 0.1 analyses. It returns the same JSON report
+formats as the Python SDK and CLI. It runs no recipes and needs no Python installation.
 
-```ts
-import { validate, resolve, status } from "@astra-spec/sdk/node";
-
-const validation = await validate("/path/to/analysis");
-const analysis = await resolve("/path/to/analysis");
-const report = await status("/path/to/analysis");
-```
-
-Node workflows require Node 20+ and Git. They never execute recipes or invoke
-Python. The root entry point provides the same report model and host-neutral
-workflows for an injected repository provider.
-
-| Goal | Guide |
+| Function | What the report tells you |
 | --- | --- |
-| Check syntax, schema, references and semantic rules | [Validation](validation.md) |
-| Inspect all universes, results, provenance and resources | [Resolution and status](resolution.md) |
-| Supply repository access in another host | [Sources](project-readers.md) |
-| Decode transported data and build graph lookups | [Report contract](reports.md) |
-| Find exports, options and errors | [API reference](api.md) |
+| [`validate`](validation.md) | [`ValidationReport`](validation.md#validation-report) lists errors and warnings in the analysis. |
+| [`resolve`](resolution.md#resolved-data) | [`ResolvedAnalysis`](resolution.md#resolved-data) shows results, dependencies and commands across universes. |
+| [`status`](resolution.md#status) | [`StatusReport`](resolution.md#status) shows which files are available and whether their provenance records are current. |
 
-The shared report schemas come from a pinned astra-tools submodule. Authored
-schemas, rules, and conformance cases come from a pinned astra-spec submodule.
-Python is an explicit development/CI oracle, not a runtime dependency.
+## Package entry points
 
-Build a local npm tarball with `npm pack` to test the SDK before publication.
-See the [repository instructions](https://github.com/astra-project/astra-typescript#development-and-conformance).
+- [`@astra-spec/sdk/node`](api.md#node-workflows) opens a Git repository by path. It can also [read input and result files](resolution.md#resource-reads).
+- [`@astra-spec/sdk/reports`](reports.md) decodes JSON reports and looks up results, decisions and evidence without repository access.
+- [`@astra-spec/sdk/resolver`](api.md#host-neutral-workflows) accepts an [analysis source](project-readers.md) supplied by your application.
+- `@astra-spec/sdk` combines the report and resolver exports and includes `ASTRA_SPEC_VERSION`, the supported value for `spec_version` in `astra.yaml`.

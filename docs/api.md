@@ -1,10 +1,12 @@
-# Public API reference
+# TypeScript API
 
 ## Node workflows
 
-Import these functions from `@astra-spec/sdk/node`:
+Import these functions from `@astra-spec/sdk/node`. They require Node.js 20 or later
+and Git. The `path` argument accepts any folder in the working tree. Functions
+with an optional path default to the current directory.
 
-| Export | Result |
+| Function | Return type |
 | --- | --- |
 | `validate(path?, options?)` | `Promise<ValidationReport>` |
 | `resolve(path?, options?)` | `Promise<ResolvedAnalysis>` |
@@ -14,113 +16,59 @@ Import these functions from `@astra-spec/sdk/node`:
 | `readResults(path?, options?)` | `AsyncGenerator<ResultContent>` |
 | `resultResources(path?, options?)` | `AsyncGenerator<ResultResource>` |
 
-`path` is any folder in the repository. Calls that omit the path use the current folder.
-`NodeSourceOptions` has `offline?: boolean` and `cacheDir?: string`.
-`resolve` also accepts `commits?: string`, the repository-relative staging folder
-for files from commits. Empty paths, absolute paths and paths that resolve to
-or above the repository root raise `RangeError`.
+### Options
 
-`readResult` accepts `placeIndex?: number`, defaulting to zero. A missing
-resource, unknown ref/result, unfetched stand-in, or absent place returns
-`undefined`. Invalid negative/noninteger place indices throw `RangeError`.
+Every Node function accepts `NodeSourceOptions`. Pass any additional options in
+the same object.
 
-`readResults` validates and resolves once, then streams available content in
-resolved-result order. Each item is `{ result: Result, placeIndex: number,
-bytes: Uint8Array }`. It yields available files from each result’s single
-place, with `placeIndex: 0`. This supports publication/resource builds
-without resolving the analysis again for every file or retaining all bytes in
-memory. Definitions come from one resolved plan; worktree bytes are read as the
-iterator advances, rather than captured as an atomic filesystem snapshot.
+| Option | Applies to | Meaning |
+| --- | --- | --- |
+| `offline?: boolean` | All | Disable remote fetches, including lazy Git object fetches. Defaults to `false`. |
+| `cacheDir?: string` | All | Absolute path to the Git cache. Overrides `ASTRA_CACHE_DIR` and the platform default. |
+| `commits?: string` | `resolve` | Folder where a runner stages [files from other commits](resolution.md#resolved-data). Must be a relative path below the repository root. An empty, absolute or out-of-bounds staging path raises `RangeError`. |
+| `placeIndex?: number` | `readResult` | Zero-based place index. Defaults to `0`. Values other than non-negative safe integers raise `RangeError`. |
+| `filter?: (result: Result) => boolean` | `readResults`, `resultResources` | Select results before looking up file content. |
 
-Both batch APIs accept `filter?: (result: Result) => boolean`, applied before
-content lookup. `readResults` buffers one whole file per yielded item.
-`resultResources` instead yields `{ result, placeIndex, read, chunks }` handles:
-`read()` returns the whole file; `chunks()` yields `Uint8Array` chunks with
-backpressure. Handles remain usable after enumeration. Content lookup can read
-a small prefix to recognize large-file pointers, but full content is deferred.
-Worktree changes after enumeration are visible; deleting content can make a later
-read fail. Each read checks stand-ins again; content that became unfetched fails
-instead of returning pointer bytes. Missing/unfetched content is omitted when
-enumerating, as in `readResults`.
-
-```ts
-import { resultResources } from "@astra-spec/sdk/node";
-
-for await (const resource of resultResources(folder, {
-  filter: result => result.output === "outputs.catalog",
-})) {
-  for await (const chunk of resource.chunks()) {
-    await destination.write(chunk);
-  }
-}
-```
-
-The Node provider streams ordinary files, available stand-in content and historical
-Git blobs without buffering whole files. Stopping iteration early closes the file
-or Git process. Custom providers may implement optional `Tree.chunks(path)` and
-`FollowedFile.chunks()`; without them, chunk iteration falls back to a whole-file
-read. Chunk boundaries are not part of the API contract.
-
-`offline` prevents remote/lazy object fetching. Git authentication follows the
-user's Git setup, with interactive password prompting disabled. The remote cache
-defaults to astra-tools' platform convention, respects `ASTRA_CACHE_DIR`, and can
-be overridden with an absolute `cacheDir`.
-
-Native remote caches support SHA-1 and SHA-256 repositories. An existing cache
-with the wrong object format raises `CacheError`; choose a fresh cache directory.
-SHA-256 remote support is a deliberate improvement over the pinned Python
-reference, which initializes remote caches as SHA-1. The shared JSON model is
-unchanged.
-
-`NodeSourceProvider` is exported for integrations that want to open sources
-explicitly. Its `worktree(path?)` returns an `AnalysisSource`.
+See [resource reads](resolution.md#resource-reads) for file availability, streaming and the
+difference between `ResultContent` and `ResultResource`.
 
 ## Host-neutral workflows
 
-The root `@astra-spec/sdk` and `@astra-spec/sdk/resolver` expose:
+Import the following functions from `@astra-spec/sdk/resolver` or `@astra-spec/sdk`.
+They take an [`AnalysisSource`](project-readers.md) instead of a folder.
+The source provider controls Git access and caching.
 
-```ts
-validate(source: AnalysisSource): Promise<ValidationReport>
-resolve(source: AnalysisSource, options?: ResolveOptions): Promise<ResolvedAnalysis>
-status(source: AnalysisSource): Promise<StatusReport>
-readInput(source: AnalysisSource, inputRef: string): Promise<Uint8Array | undefined>
-readResult(source: AnalysisSource, resultId: string, placeIndex?: number): Promise<Uint8Array | undefined>
-readResults(source: AnalysisSource, options?: ResultReadOptions): AsyncGenerator<ResultContent>
-resultResources(source: AnalysisSource, options?: ResultReadOptions): AsyncGenerator<ResultResource>
-```
+The function names and return types match the [Node workflows](#node-workflows).
+Replace the first argument with `source`. The remaining arguments are as follows.
 
-An `AnalysisSource` holds `reader`, `folder`, and `provider`. The public source
-interfaces are `SourceProvider`, `Tree`, `Repository`, `Entry`, `EntryKind`,
-`FollowedFile`, `Digest`, `Declaration`, `DeclarationSource`, and
-`DeclarationOutcome`; see [Sources](project-readers.md).
-
-The root also exports `ASTRA_SPEC_VERSION`, the supported authored specification
-version, and all [report types, decoders and graph helpers](reports.md).
-`@astra-spec/sdk/reports` exposes the report contract alone.
+| Function | Arguments after `source` |
+| --- | --- |
+| `validate`, `status` | None |
+| `resolve` | Optional `ResolveOptions` with `commits` |
+| `readInput` | `inputRef` |
+| `readResult` | `resultId`, then an optional numeric `placeIndex` |
+| `readResults`, `resultResources` | Optional `ResultReadOptions` with `filter` |
 
 ## Errors
 
 | Error | Meaning |
 | --- | --- |
-| `InvalidAnalysisError` | `resolve`, `status`, or resource access found an invalid analysis; `report` contains validation diagnostics |
-| `NoAnalysisError` | The path is not a folder, or the folder is outside Git and lacks a regular `astra.yaml` |
-| `GitError` | Git cannot be invoked or complete a required operation |
-| `CacheError` | Cache configuration/storage is unusable |
-| `ReportValidationError` | Transported report structure is invalid; `issues` contains JSON Pointer diagnostics |
-| `ReportIndexError` | Duplicate analysis keys, element refs or result IDs would make an index ambiguous |
+| `InvalidAnalysisError` | Resolution, status or a file read failed validation. Inspect `report` for [diagnostics](validation.md#diagnostics). |
+| `NoAnalysisError` | The path is not a folder, or the folder is outside Git and lacks a regular `astra.yaml`. |
+| `GitError` | Git could not start or complete a required operation. |
+| `CacheError` | The cache configuration or storage is unusable. |
+| `ReportValidationError` | The [report decoder](reports.md#decode-a-report) found invalid data. Inspect `issues` for JSON Pointer locations. |
+| `ReportIndexError` | Duplicate analysis keys, element references or result IDs would make an [index](reports.md#lookups-and-selections) ambiguous. |
 
-The first four errors are exported by the root and `/node`; report errors and
-helpers are exported by the root and `/reports`.
+The root package exports all six error classes. The Node entry point exports
+the first four and the reports entry point exports the last two.
 
-Numeric fields use JavaScript `number`, with its finite precision. Integers
-larger than 2^53-1 may lose precision. This is the normal JSON/number
-boundary in TypeScript; the Python model permits arbitrary-size integers.
+## Migrating from SDK 0.1
 
-## Breaking changes from SDK 0.1
-
-The old authored types, `ProjectReader`, `createNodeProjectReader`,
-`validateAnalysis`, `resolveAnalysis`, recursive bundle decoder, and artifact
-bindings are removed. Use the shared report types and repository-aware APIs.
-Universe selection is a lookup over the resolved report; it is no longer a
-resolver option. Root analysis identity is `""`, and evidence identity is its
-insight ref plus zero-based array index.
+SDK 0.2 reads the ASTRA 0.1 format. Replace `createNodeProjectReader` and
+`ProjectReader` with a Node path or an `AnalysisSource`. Replace
+`validateAnalysis` and `resolveAnalysis` with `validate` and `resolve`.
+The [report types and decoders](reports.md) replace the old authored types,
+recursive bundle decoder and artifact bindings. Select a universe with
+`selectResult` after resolution. The root analysis key is `""`, and an
+evidence item is identified by its insight reference and zero-based index.
