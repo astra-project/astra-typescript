@@ -33,13 +33,11 @@ jobs:
         env:
           INPUT_VERSION: ${{ inputs.version }}
         run: git checkout --detach "v${INPUT_VERSION#v}"
-      - uses: actions/setup-python@v6
+      - uses: astral-sh/setup-uv@v10.3.3
         with:
           python-version: "3.13"
-      - name: Install documentation dependencies
-        run: pip install --requirement requirements-docs.txt
       - name: Validate documentation
-        run: zensical build --clean --strict
+        run: uv run --no-project --with-requirements requirements-docs.txt zensical build --clean --strict
       - name: Resolve documentation version
         id: version
         env:
@@ -59,8 +57,8 @@ jobs:
       - name: Deploy versioned documentation
         run: |
           if [ "${{ github.event_name }}" = "release" ]; then
-            mike deploy --push --update-aliases "${{ steps.version.outputs.version }}" latest
-            mike set-default --push latest
+            uv run --no-project --with-requirements requirements-docs.txt mike deploy --push --update-aliases "${{ steps.version.outputs.version }}" latest
+            uv run --no-project --with-requirements requirements-docs.txt mike set-default --push latest
           else
-            mike deploy --push "${{ steps.version.outputs.version }}"
+            uv run --no-project --with-requirements requirements-docs.txt mike deploy --push "${{ steps.version.outputs.version }}"
           fi

@@ -25,10 +25,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/setup-python@v6
+      - uses: astral-sh/setup-uv@v10.3.3
         with:
           python-version: "3.13"
-      - name: Install documentation dependencies
-        run: pip install --requirement requirements-docs.txt
       - name: Build documentation
-        run: zensical build --clean --strict
+        run: uv run --no-project --with-requirements requirements-docs.txt zensical build --clean --strict
