@@ -93,10 +93,7 @@ export async function checkStatus(
     )![0];
     for (const insight of [...analysis.prior_insights, ...analysis.findings]) {
       for (const [index, item] of insight.evidence.entries()) {
-        if (
-          item.cites === undefined ||
-          (analysis.commit !== undefined && item.cites.length === 0)
-        )
+        if (item.cites === undefined || analysis.commit !== undefined)
           continue;
         const state = worst(item.cites.map((id) => statuses[id]!.state));
         const collection =
