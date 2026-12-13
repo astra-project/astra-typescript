@@ -14,8 +14,8 @@ Use Node.js 20+, npm, Git and curl. In a new, empty directory, install the SDK a
 
 ```bash
 git init
-npm install --save-exact @astra-spec/sdk@0.2.0
-curl -fsSLo astra.yaml https://raw.githubusercontent.com/astra-project/astra-spec/v0.1.0/examples/iris/astra.yaml
+npm install @astra-spec/sdk
+curl -fsSLo astra.yaml https://raw.githubusercontent.com/astra-project/astra-spec/main/examples/iris/astra.yaml
 ```
 
 ## Locate the accuracy files
