@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+      <url>
+        <loc>https://astra-project.github.io/astra-typescript/0.2.0/</loc>
+      </url>
+      <url>
+        <loc>https://astra-project.github.io/astra-typescript/0.2.0/api/</loc>
+      </url>
+      <url>
+        <loc>https://astra-project.github.io/astra-typescript/0.2.0/validation/</loc>
+      </url>
+      <url>
+        <loc>https://astra-project.github.io/astra-typescript/0.2.0/resolution/</loc>
+      </url>
+      <url>
+        <loc>https://astra-project.github.io/astra-typescript/0.2.0/reports/</loc>
+      </url>
+      <url>
+        <loc>https://astra-project.github.io/astra-typescript/0.2.0/project-readers/</loc>
+      </url>
+</urlset>

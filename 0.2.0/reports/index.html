@@ -1,0 +1,1193 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="TypeScript API for ASTRA 0.1 validation, resolution and provenance checking">
+      
+      
+        <meta name="author" content="Lightcone Research">
+      
+      
+        <link rel="canonical" href="https://astra-project.github.io/astra-typescript/0.2.0/reports/">
+      
+      
+        <link rel="prev" href="../resolution/">
+      
+      
+        <link rel="next" href="../project-readers/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../assets/images/favicon.png">
+      <meta name="generator" content="zensical-0.0.57">
+    
+    
+      
+        <title>Report contract - ASTRA TypeScript SDK</title>
+      
+    
+    
+      
+        
+      
+      <link rel="stylesheet" href="../assets/stylesheets/modern/main.5da3a30f.min.css">
+      
+        
+          
+        
+        <link rel="stylesheet" href="../assets/stylesheets/modern/palette.812a03bb.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Inter:300,300i,400,400i,500,500i,700,700i%7CJetBrains+Mono:400,400i,700,700i&amp;display=fallback">
+        <style>:root{--md-text-font:"Inter";--md-code-font:"JetBrains Mono"}</style>
+      
+    
+    
+    <script>__md_scope=new URL("..",location),__md_scope.pathname.endsWith("/")||(__md_scope=new URL(__md_scope.pathname+"/",location)),__md_hash=e=>[...e].reduce(((e,t)=>(e<<5)-e+t.charCodeAt(0)),0),__md_get=(e,t=localStorage,_=__md_scope)=>JSON.parse(t.getItem(_.pathname+"."+e)),__md_set=(e,t,_=localStorage,a=__md_scope)=>{try{_.setItem(a.pathname+"."+e,JSON.stringify(t))}catch(e){}},document.documentElement.setAttribute("data-platform",navigator.platform)</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    
+    
+      
+    
+    
+    
+    
+    <body dir="ltr" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer" aria-label="Navigation"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#report-contract" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+<header class="md-header" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="./.." title="ASTRA TypeScript SDK" class="md-header__button md-logo" aria-label="ASTRA TypeScript SDK" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer" aria-label="Navigation">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-menu" viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            ASTRA TypeScript SDK
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Report contract
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+      
+        <form class="md-header__option" data-md-component="palette">
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="none" data-md-color-scheme="default" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to dark mode"  type="radio" name="__palette" id="__palette_0">
+    
+      <label class="md-header__button md-icon" title="Switch to dark mode" for="__palette_1" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </label>
+    
+  
+    
+    
+    
+    <input class="md-option" data-md-color-media="none" data-md-color-scheme="slate" data-md-color-primary="indigo" data-md-color-accent="indigo"  aria-label="Switch to light mode"  type="radio" name="__palette" id="__palette_1">
+    
+      <label class="md-header__button md-icon" title="Switch to light mode" for="__palette_0" hidden>
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-moon" viewBox="0 0 24 24"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"/></svg>
+      </label>
+    
+  
+</form>
+      
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search" aria-label="Search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog" aria-label="Search">
+  <button type="button" class="md-search__button">
+    Search
+  </button>
+</div>
+      
+    
+    <div class="md-header__source">
+      
+        <a href="https://github.com/astra-project/astra-typescript" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    astra-project/astra-typescript
+  </div>
+</a>
+      
+    </div>
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+            
+<nav class="md-tabs" aria-label="Tabs" data-md-component="tabs">
+  <div class="md-grid">
+    <ul class="md-tabs__list">
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="./.." class="md-tabs__link">
+        
+  
+  Overview
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../api/" class="md-tabs__link">
+        
+  
+  API reference
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../validation/" class="md-tabs__link">
+        
+  
+  Validation
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../resolution/" class="md-tabs__link">
+        
+  
+  Resolution and status
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+    
+  
+  
+    <li class="md-tabs__item md-tabs__item--active">
+      <a href="././" class="md-tabs__link">
+        
+  
+  Report contract
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="../project-readers/" class="md-tabs__link">
+        
+  
+  Repository sources
+
+      </a>
+    </li>
+  
+
+      
+        
+  
+  
+  
+  
+    <li class="md-tabs__item">
+      <a href="https://astra-spec.org/latest/" class="md-tabs__link">
+        
+  
+  ASTRA specification
+
+      </a>
+    </li>
+  
+
+      
+    </ul>
+  </div>
+</nav>
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+  
+
+
+<nav class="md-nav md-nav--primary md-nav--lifted" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="./.." title="ASTRA TypeScript SDK" class="md-nav__button md-logo" aria-label="ASTRA TypeScript SDK" data-md-component="logo">
+      
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-book-open" viewBox="0 0 24 24"><path d="M12 5v16M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/></svg>
+
+    </a>
+    ASTRA TypeScript SDK
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/astra-project/astra-typescript" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 7.3.1 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2026 Fonticons, Inc.--><path fill="currentColor" d="M439.6 236.1 244 40.5c-5.4-5.5-12.8-8.5-20.4-8.5s-15 3-20.4 8.4L162.5 81l51.5 51.5c27.1-9.1 52.7 16.8 43.4 43.7l49.7 49.7c34.2-11.8 61.2 31 35.5 56.7-26.5 26.5-70.2-2.9-56-37.3L240.3 199v121.9c25.3 12.5 22.3 41.8 9.1 55-6.4 6.4-15.2 10.1-24.3 10.1s-17.8-3.6-24.3-10.1c-17.6-17.6-11.1-46.9 11.2-56v-123c-20.8-8.5-24.6-30.7-18.6-45L142.6 101 8.5 235.1C3 240.6 0 247.9 0 255.5s3 15 8.5 20.4l195.6 195.7c5.4 5.4 12.7 8.4 20.4 8.4s15-3 20.4-8.4l194.7-194.7c5.4-5.4 8.4-12.8 8.4-20.4s-3-15-8.4-20.4"/></svg>
+  </div>
+  <div class="md-source__repository">
+    astra-project/astra-typescript
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="./.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Overview
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../api/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  API reference
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../validation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Validation
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../resolution/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Resolution and status
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Report contract
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="././" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Report contract
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#decode-a-report" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Decode a report
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#lookups-and-selections" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Lookups and selections
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Lookups and selections">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#traversal-and-evidence" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Traversal and evidence
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#provenance" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Provenance
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#authored-dependencies" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Authored dependencies
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#index-errors" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Index errors
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#json-conventions" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        JSON conventions
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#exports" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Exports
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../project-readers/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  Repository sources
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="https://astra-spec.org/latest/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+  ASTRA specification
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  
+                    
+                    
+                    
+                      
+                    
+                    
+                      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+                      <div class="md-sidebar-button__wrapper">
+                        <label class="md-sidebar-button" for="__toc"></label>
+                      </div>
+                    
+                  
+                  <div class="md-sidebar__inner">
+                    
+
+
+<nav class="md-nav md-nav--secondary" aria-label="On this page">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      On this page
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#decode-a-report" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Decode a report
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#lookups-and-selections" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Lookups and selections
+      </span>
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Lookups and selections">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#traversal-and-evidence" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Traversal and evidence
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#provenance" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Provenance
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#authored-dependencies" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Authored dependencies
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#index-errors" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Index errors
+      </span>
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#json-conventions" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        JSON conventions
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#exports" class="md-nav__link">
+    <span class="md-ellipsis">
+      <span class="md-typeset">
+        Exports
+      </span>
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+  
+  
+
+
+<h1 id="report-contract">Report contract<a class="headerlink" href="#report-contract" title="Permanent link">&para;</a></h1>
+<p><code>@astra-spec/sdk/reports</code> provides types, decoders and lookups for the JSON
+reports shared by the TypeScript SDK, the Python SDK and the ASTRA CLI.
+These functions work without Git or access to the original analysis.</p>
+<h2 id="decode-a-report">Decode a report<a class="headerlink" href="#decode-a-report" title="Permanent link">&para;</a></h2>
+<p>Pass a parsed JSON object to the decoder for the corresponding report.</p>
+<table>
+<thead>
+<tr>
+<th>CLI output</th>
+<th>Decoder</th>
+<th>Type guard</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>astra validate astra.yaml --json</code></td>
+<td><code>parseValidationReport</code></td>
+<td><code>isValidationReport</code></td>
+</tr>
+<tr>
+<td><code>astra info --json</code></td>
+<td><code>parseResolvedAnalysis</code></td>
+<td><code>isResolvedAnalysis</code></td>
+</tr>
+<tr>
+<td><code>astra status --json</code></td>
+<td><code>parseStatusReport</code></td>
+<td><code>isStatusReport</code></td>
+</tr>
+</tbody>
+</table>
+<p>With no file argument, <code>astra validate --json</code> returns an array. Decode each
+entry separately.</p>
+<p>The decoders check JSON values, required collections and the report version.
+They return the original object or throw <a href="#exports"><code>ReportValidationError</code></a>.
+The type guards perform the same checks and return a boolean. Neither operation
+checks reference integrity or repeats <a href="../validation/">analysis validation</a>.</p>
+<p>For example, save the output of <code>astra info --json</code> as <code>analysis.json</code> and
+read it in Node.js.</p>
+<div class="language-ts highlight"><pre><span></span><code><span id="__span-0-1"><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="k">import</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">readFile</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="kr">from</span><span class="w"> </span><span class="s2">"node:fs/promises"</span><span class="p">;</span>
+</span><span id="__span-0-2"><a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="k">import</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nx">parseResolvedAnalysis</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="kr">from</span><span class="w"> </span><span class="s2">"@astra-spec/sdk/reports"</span><span class="p">;</span>
+</span><span id="__span-0-3"><a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>
+</span><span id="__span-0-4"><a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="kd">const</span><span class="w"> </span><span class="nx">text</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="k">await</span><span class="w"> </span><span class="nx">readFile</span><span class="p">(</span><span class="s2">"analysis.json"</span><span class="p">,</span><span class="w"> </span><span class="s2">"utf8"</span><span class="p">);</span>
+</span><span id="__span-0-5"><a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="kd">const</span><span class="w"> </span><span class="nx">report</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">parseResolvedAnalysis</span><span class="p">(</span><span class="nb">JSON</span><span class="p">.</span><span class="nx">parse</span><span class="p">(</span><span class="nx">text</span><span class="p">));</span>
+</span><span id="__span-0-6"><a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="nx">console</span><span class="p">.</span><span class="nx">log</span><span class="p">(</span><span class="nx">report</span><span class="p">.</span><span class="nx">results</span><span class="p">);</span>
+</span></code></pre></div>
+<h2 id="lookups-and-selections">Lookups and selections<a class="headerlink" href="#lookups-and-selections" title="Permanent link">&para;</a></h2>
+<p>Index a resolved analysis for repeated lookups. The index keeps references to
+the original objects. Treat the report and index as read-only after indexing.</p>
+<div class="language-ts highlight"><pre><span></span><code><span id="__span-1-1"><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="k">import</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-1-2"><a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nx">indexResolvedAnalysis</span><span class="p">,</span>
+</span><span id="__span-1-3"><a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span><span class="nx">getResultOwner</span><span class="p">,</span>
+</span><span id="__span-1-4"><a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">  </span><span class="nx">walkResultDependencies</span><span class="p">,</span>
+</span><span id="__span-1-5"><a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">  </span><span class="kr">type</span><span class="w"> </span><span class="nx">ResolvedAnalysis</span><span class="p">,</span>
+</span><span id="__span-1-6"><a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="p">}</span><span class="w"> </span><span class="kr">from</span><span class="w"> </span><span class="s2">"@astra-spec/sdk/reports"</span><span class="p">;</span>
+</span><span id="__span-1-7"><a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>
+</span><span id="__span-1-8"><a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="kd">function</span><span class="w"> </span><span class="nx">inspect</span><span class="p">(</span><span class="nx">report</span><span class="o">:</span><span class="w"> </span><span class="kt">ResolvedAnalysis</span><span class="p">,</span><span class="w"> </span><span class="nx">resultId</span><span class="o">:</span><span class="w"> </span><span class="kt">string</span><span class="p">)</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-1-9"><a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">index</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">indexResolvedAnalysis</span><span class="p">(</span><span class="nx">report</span><span class="p">);</span>
+</span><span id="__span-1-10"><a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="w">  </span><span class="kd">const</span><span class="w"> </span><span class="nx">result</span><span class="w"> </span><span class="o">=</span><span class="w"> </span><span class="nx">index</span><span class="p">.</span><span class="nx">resultById</span><span class="p">.</span><span class="nx">get</span><span class="p">(</span><span class="nx">resultId</span><span class="p">);</span>
+</span><span id="__span-1-11"><a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="w">  </span><span class="k">if</span><span class="w"> </span><span class="p">(</span><span class="o">!</span><span class="nx">result</span><span class="p">)</span><span class="w"> </span><span class="k">return</span><span class="p">;</span>
+</span><span id="__span-1-12"><a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a>
+</span><span id="__span-1-13"><a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a><span class="w">  </span><span class="nx">console</span><span class="p">.</span><span class="nx">log</span><span class="p">(</span><span class="nx">getResultOwner</span><span class="p">(</span><span class="nx">index</span><span class="p">,</span><span class="w"> </span><span class="nx">result</span><span class="p">.</span><span class="nx">id</span><span class="p">)</span><span class="o">?</span><span class="p">.</span><span class="nx">key</span><span class="p">,</span><span class="w"> </span><span class="nx">result</span><span class="p">.</span><span class="nx">places</span><span class="p">);</span>
+</span><span id="__span-1-14"><a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a><span class="w">  </span><span class="k">for</span><span class="w"> </span><span class="p">(</span><span class="kd">const</span><span class="w"> </span><span class="nx">upstream</span><span class="w"> </span><span class="k">of</span><span class="w"> </span><span class="nx">walkResultDependencies</span><span class="p">(</span><span class="nx">index</span><span class="p">,</span><span class="w"> </span><span class="nx">result</span><span class="p">.</span><span class="nx">id</span><span class="p">))</span><span class="w"> </span><span class="p">{</span>
+</span><span id="__span-1-15"><a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a><span class="w">    </span><span class="nx">console</span><span class="p">.</span><span class="nx">log</span><span class="p">(</span><span class="nx">upstream</span><span class="p">.</span><span class="nx">id</span><span class="p">);</span>
+</span><span id="__span-1-16"><a id="__codelineno-1-16" name="__codelineno-1-16" href="#__codelineno-1-16"></a><span class="w">  </span><span class="p">}</span>
+</span><span id="__span-1-17"><a id="__codelineno-1-17" name="__codelineno-1-17" href="#__codelineno-1-17"></a><span class="p">}</span>
+</span></code></pre></div>
+<p>In the <a href="../resolution/#resolved-data">sub-analysis example</a>,
+<code>getResultOwner(index, "stage.fit#baseline")</code> returns the root analysis because
+it defines the universe. The files are in <code>stage</code>, where the output is declared.
+Use <code>result.places[0]</code> for their paths.</p>
+<p><code>ResolvedAnalysisIndex</code> provides four read-only maps.</p>
+<table>
+<thead>
+<tr>
+<th>Map</th>
+<th>Lookup</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>analysisByKey</code></td>
+<td>Analysis key to analysis, including root key <code>""</code></td>
+</tr>
+<tr>
+<td><code>elementByRef</code></td>
+<td>Element ref to an <code>IndexedElement</code> with <code>collection</code>, declaring <code>analysis</code>, and typed <code>element</code></td>
+</tr>
+<tr>
+<td><code>resultById</code></td>
+<td>Result ID to result</td>
+</tr>
+<tr>
+<td><code>resultsByOutput</code></td>
+<td>Output ref to all its planned results, in report order</td>
+</tr>
+</tbody>
+</table>
+<p>Use the <code>collection</code> field of an <code>IndexedElement</code> to narrow its type. The
+<code>ElementCollection</code> values are <code>inputs</code>, <code>outputs</code>, <code>switches</code>, <code>decisions</code>,
+<code>prior_insights</code>, <code>findings</code> and <code>universes</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Helper</th>
+<th>Behavior</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>getDeclaredAnalysis(index, analysisKey, declarationId)</code></td>
+<td>Follow one local declaration, including an alias back to the root</td>
+</tr>
+<tr>
+<td><code>walkAnalyses(index, startKey = "")</code></td>
+<td>Walk declarations depth first, visiting each analysis once</td>
+</tr>
+<tr>
+<td><code>getResultOwner(index, resultId)</code></td>
+<td>Find the universe’s analysis for a varying result, or the output’s analysis for a single result</td>
+</tr>
+<tr>
+<td><code>getResult(index, outputRef, universeRef?)</code></td>
+<td>Look up the exact output and universe. Omit the universe for a result built once</td>
+</tr>
+<tr>
+<td><code>selectResult(index, outputRef, universeRef)</code></td>
+<td>For a known universe, select the exact result or fall back to that output's result built once</td>
+</tr>
+<tr>
+<td><code>getSelectedOption(index, universeRef, decisionRef)</code></td>
+<td>Find the selected option or return <code>undefined</code></td>
+</tr>
+<tr>
+<td><code>walkResultDependencies(index, resultId)</code></td>
+<td>Depth-first walk of upstream results in input order, excluding the starting result and yielding each dependency once</td>
+</tr>
+<tr>
+<td><code>traceResultProvenance(index, resultId)</code></td>
+<td>Decisions with selected options and terminal inputs, retaining effective universes and every dependency route</td>
+</tr>
+<tr>
+<td><code>getEvidenceBindings(index, insightRef, evidenceIndex, universeRef?)</code></td>
+<td>Artifact evaluations, optionally filtered by evaluation universe while preserving explicit pins</td>
+</tr>
+<tr>
+<td><code>getEvidence(index, insightRef, evidenceIndex)</code></td>
+<td>Find an item by its insight ref and zero-based evidence index</td>
+</tr>
+<tr>
+<td><code>getEvidenceOutput(index, insightRef, evidenceIndex)</code></td>
+<td>Follow the item's authored address through its owner's declarations to a concrete output, even when it has no planned result</td>
+</tr>
+<tr>
+<td><code>getCitedResults(index, insightRef, evidenceIndex)</code></td>
+<td>Return the item's cited results in citation order, including results from different universes</td>
+</tr>
+</tbody>
+</table>
+<h3 id="traversal-and-evidence">Traversal and evidence<a class="headerlink" href="#traversal-and-evidence" title="Permanent link">&para;</a></h3>
+<p>Analysis traversal retains the original <code>declares</code> maps, including repeated
+aliases. Dependency traversal follows explicit result IDs through pins and
+terminates on cycles. It uses depth-first input order. The report's <code>results</code>
+array retains its dependency-first order.</p>
+<p>There is no implicit universe choice or inferred default option. A missing
+result does not establish that an output is inactive. <code>getCitedResults</code> returns
+all effective citations. <code>getEvidenceBindings</code> selects bindings by evaluation universe.
+Explicitly pinned evidence and universe-independent bindings remain applicable
+regardless of the requested universe. It returns <code>undefined</code> for older reports
+without bindings or for DOI evidence. An empty array means no evaluation matched.</p>
+<p>Each binding has an optional <code>universe</code> (evaluation context), <code>output</code> (canonical
+concrete target), <code>target_universe</code> (effective context after pins), and <code>result</code>
+(planned result ID). Earlier v1 reports can contain a binding without an output for an unresolved switch case.
+A target without a result is still useful for navigation. <code>cites</code> is the ordered
+unique list of result IDs from the bindings.</p>
+<p><code>getEvidenceOutput</code> follows local output names and declaration chains in the
+insight's declaring analysis, including aliases back to the root. A <code>#universe</code> pin leaves
+the output identity unchanged. It does not
+select switch cases. Use bindings for those. Unknown or malformed addresses
+return <code>undefined</code>.</p>
+<h3 id="provenance">Provenance<a class="headerlink" href="#provenance" title="Permanent link">&para;</a></h3>
+<p><code>traceResultProvenance</code> returns a <code>ResultProvenance</code> with <code>decisions</code> and <code>inputs</code>
+arrays. It includes the selected result’s decisions, then follows effective
+result inputs in depth-first order. Each decision occurrence includes its result,
+decision, effective universe and selected option (when present). Each terminal
+input occurrence includes its result and input. Both retain <code>route</code>, the ordered
+<code>{ result, source }</code> edges from the selected result. Shared dependencies occur once per route.
+Two pins never collapse into one decision. Cycles terminate by excluding results
+already on the current route. Consumers can group occurrences for display after
+tracing, without losing route or universe information.</p>
+<p>Selected switch chains also contribute their decisions, following authored input
+pins and then case pins. These occurrences belong to the consuming result, and
+their route includes the effective input edge on which the switch was evaluated.
+Older reports without authored references retain output-decision tracing.</p>
+<h3 id="authored-dependencies">Authored dependencies<a class="headerlink" href="#authored-dependencies" title="Permanent link">&para;</a></h3>
+<p>The SDK emits <code>Output.inputs</code> and <code>Analysis.switches</code>, including branches that
+produce no results. Older reports may omit these fields. An <code>AuthoredReference</code> contains <code>entry</code> (the
+address as written), <code>target</code> (canonical input/output/switch ref), and optional
+<code>universe</code> (the resolved pin). A <code>Switch</code> contains its canonical <code>ref</code>, <code>decision</code>
+ref and all <code>cases</code>, keyed by option ID. Switch refs use the <code>switches</code> collection
+and are indexed by <code>elementByRef</code>. Switches are never concrete outputs or results.
+Use these edges for authored graphs and <code>Result.inputs</code> for effective execution
+provenance. A dependency's presence in the authored graph does not imply a result
+is planned or active in any particular universe.</p>
+<h3 id="index-errors">Index errors<a class="headerlink" href="#index-errors" title="Permanent link">&para;</a></h3>
+<p>These helpers expect a semantically valid resolved report. Unknown lookups
+return <code>undefined</code> or an empty collection. Traversals skip dangling references.
+Indexing rejects duplicate analysis keys, element refs, and result IDs with
+<code>ReportIndexError</code>. Its <code>code</code> is <code>DUPLICATE_ANALYSIS_KEY</code>,
+<code>DUPLICATE_ELEMENT_REF</code>, or <code>DUPLICATE_RESULT_ID</code>, and <code>key</code> identifies the
+duplicate. <code>ReportIndexErrorCode</code> describes these codes.</p>
+<h2 id="json-conventions">JSON conventions<a class="headerlink" href="#json-conventions" title="Permanent link">&para;</a></h2>
+<ul>
+<li>Field names use <code>snake_case</code>.</li>
+<li>Omit absent optional fields. Explicit <code>null</code> and <code>undefined</code> are invalid for these fields.</li>
+<li>Required arrays and maps remain present when empty.</li>
+<li>Unknown fields are retained for additive compatibility. Their values must be
+  JSON data. <code>null</code> is allowed in unknown fields.</li>
+<li>Numbers must be finite. Integers outside JavaScript’s safe integer range may lose precision.</li>
+<li>Decoders reject cyclic objects and non-JSON values.</li>
+<li>Types expose readonly fields, arrays, and maps. Decoding does not freeze or
+  clone objects.</li>
+</ul>
+<p>The version constants exported here identify the report format.</p>
+<table>
+<thead>
+<tr>
+<th>Constant</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>RESOLVED_ANALYSIS_SCHEMA_VERSION</code></td>
+<td><code>astra-tools.resolved-analysis.v1</code></td>
+</tr>
+<tr>
+<td><code>VALIDATION_REPORT_SCHEMA_VERSION</code></td>
+<td><code>astra-tools.validation-report.v1</code></td>
+</tr>
+<tr>
+<td><code>STATUS_REPORT_SCHEMA_VERSION</code></td>
+<td><code>astra-tools.status-report.v1</code></td>
+</tr>
+</tbody>
+</table>
+<p>These versions are independent of the SDK version and the analysis’s <code>spec_version</code>.</p>
+<h2 id="exports">Exports<a class="headerlink" href="#exports" title="Permanent link">&para;</a></h2>
+<p>The generated model names match the Python SDK.</p>
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Types</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Reports</td>
+<td><code>ResolvedAnalysis</code>, <code>ValidationReport</code>, <code>StatusReport</code>, <code>Report</code> (their union)</td>
+</tr>
+<tr>
+<td>Analysis and results</td>
+<td><code>Analysis</code>, <code>Commit</code>, <code>Input</code>, <code>Output</code>, <code>Decision</code>, <code>Option</code>, <code>Universe</code>, <code>Switch</code>, <code>AuthoredReference</code>, <code>Result</code>, <code>Source</code>, <code>Place</code>, <code>Resources</code></td>
+</tr>
+<tr>
+<td>Claims and evidence</td>
+<td><code>Insight</code>, <code>Evidence</code>, <code>EvidenceBinding</code>, <code>TextQuoteSelector</code>, <code>FragmentSelector</code></td>
+</tr>
+<tr>
+<td>Diagnostics and status</td>
+<td><code>Diagnostic</code>, <code>Location</code>, <code>Status</code>, <code>Bytes</code>, <code>EvidenceStatus</code></td>
+</tr>
+<tr>
+<td>Provenance</td>
+<td><code>ProvenanceRecord</code>, <code>Generation</code>, <code>RecordedInput</code>, <code>Environment</code>, <code>Runner</code></td>
+</tr>
+</tbody>
+</table>
+<p><code>ReportValidationError</code> has a <code>report</code> kind and an <code>issues</code> array. Each
+<code>ReportValidationIssue</code> has <code>code</code>, <code>path</code>, and <code>message</code>. Paths are JSON
+Pointers, with <code>""</code> for the root. Codes are <code>INVALID_JSON</code>,
+<code>UNSUPPORTED_SCHEMA_VERSION</code>, or <code>SCHEMA_&lt;KEYWORD&gt;</code> for a JSON Schema failure,
+such as <code>SCHEMA_REQUIRED</code> or <code>SCHEMA_TYPE</code>. Missing-field paths include the
+missing property. Messages are descriptive. Use the code and path in programs.
+<code>ReportValidationIssueCode</code> describes these codes.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+          <button type="button" class="md-top md-icon" data-md-component="top" hidden>
+  
+  <svg xmlns="http://www.w3.org/2000/svg" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2" class="lucide lucide-circle-arrow-up" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m16 12-4-4-4 4M12 16V8"/></svg>
+  Back to top
+</button>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      &copy; 2026 Lightcone Research
+    </div>
+  
+  
+    Made with
+    <a href="https://zensical.org/" target="_blank" rel="noopener">
+      Zensical
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate":null,"base":"..","features":["navigation.tabs","navigation.sections","navigation.top","search.highlight","content.code.copy"],"search":"../assets/javascripts/workers/search.7d14d953.min.js","tags":null,"translations":{"clipboard.copied":"Copied to clipboard","clipboard.copy":"Copy to clipboard","search.result.more.one":"1 more on this page","search.result.more.other":"# more on this page","search.result.none":"No matching documents","search.result.one":"1 matching document","search.result.other":"# matching documents","search.result.placeholder":"Type to start searching","search.result.term.missing":"Missing","select.version":"Select version"},"version":{"provider":"mike"}}</script>
+    
+    
+      <script src="../assets/javascripts/bundle.49251538.min.js"></script>
+      
+    
+  </body>
+</html>
